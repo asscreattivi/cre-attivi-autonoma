@@ -1,0 +1,120 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Regia Autonoma - Cre-Attivi On Air</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #141417; color: #f1f1f1; margin: 0; padding: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 1240px; margin: 0 auto; }
+    @media (max-width: 850px) { .grid { grid-template-columns: 1fr; } }
+    .col { display: flex; flex-direction: column; gap: 12px; }
+    .box { background: #1e1e24; padding: 13px; border-radius: 10px; border: 1px solid #2d2d35; }
+    h2 { margin: 0 0 10px 0; font-size: 0.92rem; color: #38bdf8; text-transform: uppercase; letter-spacing: 0.6px; border-bottom: 1px solid #2d2d35; padding-bottom: 5px; }
+    .row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 7px; font-size: 0.84rem; }
+    .compact-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 7px; }
+    .compact-grid input, .compact-grid select { width: 100%; box-sizing: border-box; }
+    input[type="text"], input[type="password"], input[type="time"], select, textarea { background: #121214; border: 1px solid #3a3a44; color: #fff; padding: 6px 8px; border-radius: 5px; font-size: 0.84rem; }
+    .row input[type="text"], .row input[type="password"], .row select { width: 65%; box-sizing: border-box; }
+    button { cursor: pointer; border: none; border-radius: 6px; padding: 7px 10px; font-weight: bold; font-size: 0.82rem; font-family: system-ui, sans-serif; line-height: 1.2; }
+    .btn-red { background: #e63946; color: #fff; }
+    .btn-green { background: #00e676; color: #000; }
+    .btn-blue { background: #38bdf8; color: #000; }
+    .btn-gray { background: #3a3a44; color: #fff; }
+    .vu-row { display: flex; align-items: center; gap: 8px; margin: 5px 0; font-size: 0.76rem; }
+    .vu-bar { flex: 1; height: 9px; background: #111; border-radius: 5px; overflow: hidden; border: 1px solid #333; }
+    .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #00e676, #ffea00, #ff1744); transition: width 0.06s; }
+    #playlist { list-style: none; padding: 0; margin: 8px 0 0 0; max-height: 210px; overflow-y: auto; background: #121214; border-radius: 6px; border: 1px solid #2d2d35; }
+    #playlist li { padding: 7px 10px; border-bottom: 1px solid #222; cursor: pointer; font-size: 0.83rem; display: flex; justify-content: space-between; }
+    #playlist li.active { background: #2b1d22; color: #38bdf8; font-weight: bold; }
+    #regiaChatBox { height: 140px; overflow-y: auto; background: #121214; padding: 8px; border-radius: 6px; margin-bottom: 8px; font-size: 0.82rem; display: flex; flex-direction: column; gap: 5px; }
+    .chat-line { background: #23232b; padding: 5px 8px; border-radius: 5px; }
+    .chat-line.studio { background: #1b2e3b; border-left: 3px solid #38bdf8; }
+    .brand-slot { display: flex; align-items: center; gap: 14px; padding: 10px 14px; background: #1e1e24; border-radius: 10px; border: 1px solid #2d2d35; }
+    .brand-slot img { width: 64px; height: 64px; border-radius: 50%; object-fit: contain; background: #121214; padding: 6px; border: 2px solid #38bdf8; }
+    .brand-title { font-size: 1.1rem; font-weight: bold; color: #fff; }
+    .brand-credits { font-size: 0.78rem; color: #9ca3af; font-style: italic; margin-top: 3px; }
+    .pal-item { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; background: #121214; border-radius: 5px; margin-bottom: 4px; border-left: 3px solid #38bdf8; }
+  </style>
+</head>
+<body>
+  <div id="regiaLock" style="position:fixed; inset:0; background:#141417; z-index:9999; display:flex; align-items:center; justify-content:center;">
+    <div class="box" style="width:300px; text-align:center;">
+      <h2>ACCESSO REGIA</h2>
+      <input type="password" id="regiaPassInput" placeholder="Inserisci password..." style="width:100%; box-sizing:border-box; margin-bottom:10px;">
+      <button id="btnUnlockRegia" class="btn-blue" style="width:100%;">Entra in Regia</button>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="col">
+      <div class="box">
+        <h2>1. TRASMISSIONE LIVE, AUTODJ & REGISTRAZIONE</h2>
+        <div id="radioEngineStatus" style="font-size:0.82rem; color:#00e676; margin-bottom:8px; background:#121214; padding:6px 8px; border-radius:5px; border:1px solid #2d2d35;">Motore Radio: verifica stato...</div>
+        <div style="display:flex; gap:6px;"><button id="btnOnAir" class="btn-red" style="flex:1;">VAI IN ONDA (Live + Reg.)</button><button id="btnRecOnly" class="btn-blue" style="flex:1;">Registra (Offline)</button></div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:7px;"><div id="status" style="font-size:0.8rem; color:#9ca3af;">Stato: AutoDJ attiva</div><div style="display:flex; gap:5px;"><button id="btnRestartAutoDj" class="btn-gray" style="padding:6px 10px;">Riavvia AutoDJ</button><button id="btnOpenRec" class="btn-gray" style="padding:6px 10px;">Cartella Reg.</button></div></div>
+        <div style="margin-top:8px;">
+          <div class="vu-row"><span>MIC</span><div class="vu-bar"><div id="vuMic" class="vu-fill"></div></div></div>
+          <div class="vu-row"><span>MUS</span><div class="vu-bar"><div id="vuMusic" class="vu-fill"></div></div></div>
+          <div class="vu-row"><span>ONDA</span><div class="vu-bar"><div id="vuMaster" class="vu-fill"></div></div></div><div class="vu-row"><span>OSP</span><div class="vu-bar"><div id="vuGuest" class="vu-fill"></div></div></div>
+        </div>
+      </div>
+      <div class="box">
+        <h2>2. MICROFONO, EFFETTI & SPEAKER I.A.</h2>
+        <div class="row"><label>Sorgente Mic:</label><select id="micSelect"><option value="">Microfono Predefinito</option></select></div>
+        <div class="row"><label>Volume Mic:</label><input type="range" id="micVol" min="0" max="1.5" step="0.05" value="1"></div>
+        <div class="row"><label>Effetto Voce:</label><select id="voiceFx"><option value="normal">Normale</option><option value="radio">Voce Radio FM</option><option value="deep">Voce Profonda</option><option value="robot">Effetto Megafono</option></select></div>
+        <button id="btnTalk" class="btn-gray" style="width:100%; margin-bottom:10px;">ATTIVA MICROFONO (TALK)</button>
+        <div style="border-top:1px solid #2d2d35; padding-top:8px;">
+          <div class="compact-grid">
+            <select id="aiEngine"><option value="elevenlabs">Motore: ElevenLabs I.A.</option><option value="browser">Motore: Voce Browser</option></select>
+            <select id="aiVoice"><option value="21m00Tcm4TlvDq8ikWAM">Rachel (Femminile)</option><option value="pNInz6obpgDQGcFmaJgB">Adam (Maschile)</option><option value="EXAVITQu4vr4xnSDxMaL">Bella (Dolce)</option></select>
+          </div>
+          <div class="row"><label>API Key 11Labs:</label><input type="password" id="elApiKey" placeholder="sk_..."></div>
+          <textarea id="aiText" rows="2" style="width:100%; box-sizing:border-box; margin-bottom:6px;" placeholder="Scrivi testo per lo Speaker I.A...."></textarea>
+          <div style="display:flex; gap:6px;"><button id="btnSpeakAi" class="btn-green" style="flex:1;">Leggi in Onda</button><button id="btnStopAi" class="btn-red">Stop</button></div>
+        </div>
+      </div>
+      <div class="box">
+        <h2>3. REGIA MUSICALE, PLAYLIST & JINGLE</h2>
+        <input type="file" id="musicFiles" multiple accept="audio/*" style="width:100%; margin-bottom:8px; font-size:0.8rem;">
+        <audio id="musicPlayer" controls style="width:100%; height:34px; margin-bottom:6px;"></audio>
+        <div style="display:flex; gap:6px; margin-bottom:8px;"><button id="btnPrev" class="btn-gray" style="flex:1;">Prec.</button><button id="btnNext" class="btn-gray" style="flex:1;">Succ.</button><label style="display:flex; align-items:center; gap:4px; font-size:0.8rem;"><input type="checkbox" id="autoNext" checked> Auto</label></div>
+        <div class="compact-grid" style="margin-bottom:8px;">
+          <div style="background:#121214; padding:6px; border-radius:6px; border:1px solid #2d2d35;"><input type="file" id="j1File" accept="audio/*" style="width:100%; font-size:0.72rem; margin-bottom:4px;"><div style="display:flex; gap:4px;"><button id="playJ1" class="btn-blue" style="flex:1;">Jingle 1</button><button id="stopJ1" class="btn-red">Stop</button></div></div>
+          <div style="background:#121214; padding:6px; border-radius:6px; border:1px solid #2d2d35;"><input type="file" id="j2File" accept="audio/*" style="width:100%; font-size:0.72rem; margin-bottom:4px;"><div style="display:flex; gap:4px;"><button id="playJ2" class="btn-blue" style="flex:1;">Jingle 2</button><button id="stopJ2" class="btn-red">Stop</button></div></div>
+        </div>
+        <div class="row"><label>Volume Musica:</label><input type="range" id="musicVol" min="0" max="1" step="0.02" value="0.8"></div>
+        <div class="row"><label>Auto-Ducking (Voce):</label><input type="range" id="duckLevel" min="0.05" max="0.6" step="0.05" value="0.2"></div>
+        <ul id="playlist"></ul>
+      </div>
+    </div>
+    <div class="col">
+      <div class="brand-slot"><img src="/logo.png" alt="Logo CreAttivi OnAir"><div><div class="brand-title">Cre-Attivi On Air</div><div class="brand-credits">Regia & App realizzate da P.Garè per CreAttivi OnAir</div></div></div>
+      <div class="box" style="margin-top: 8px;">
+        <h2 style="display:flex; justify-content:space-between; align-items:center;"><span>4. PROGRAMMAZIONE PUNTATE</span><span id="regiaClock" style="color:#00e676; font-size:0.82rem;">--:--:--</span></h2>
+        <div style="display:flex; gap:6px; margin-bottom:6px;"><input type="file" id="puntataFile" accept=".mp3,audio/mpeg" style="flex:1; font-size:0.78rem;"><button id="btnUploadPuntata" class="btn-blue">Carica MP3</button></div>
+        <div class="compact-grid"><select id="progDay"><option value="lunedi">Lunedì</option><option value="martedi">Martedì</option><option value="mercoledi">Mercoledì</option><option value="giovedi">Giovedì</option><option value="venerdi">Venerdì</option><option value="sabato">Sabato</option><option value="domenica">Domenica</option></select><input type="time" id="progTime" value="20:30"></div>
+        <div style="display:flex; gap:6px; margin-bottom:8px;"><select id="progFileSelect" style="flex:1;"><option value="">Seleziona MP3 caricato...</option></select><button id="btnAddProg" class="btn-green">Pianifica</button></div>
+        <div id="progList" style="max-height:95px; overflow-y:auto; font-size:0.8rem;"></div>
+      </div>
+      <div class="box">
+        <h2>5. OSPITI IN DIRETTA (VDO.NINJA)</h2>
+        <div style="display:flex; gap:6px; margin-bottom:6px;"><input type="text" id="vdoUrl" placeholder="Incolla link stanza VDO.Ninja..." style="flex:1;"><button id="btnLoadVdo" class="btn-blue">Carica</button></div>
+        <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;"><button id="btnCaptureGuest" class="btn-green">Cattura Audio Ospite</button><span style="font-size:0.78rem;">Vol:</span><input type="range" id="guestVol" min="0" max="1.5" step="0.05" value="1" style="flex:1;"></div>
+        <iframe id="vdoFrame" allow="camera;microphone;display-capture;autoplay" style="width:100%; height:130px; border:1px solid #333; border-radius:6px; background:#000;"></iframe>
+      </div>
+      <div class="box">
+        <h2>6. CHAT LIVE ASCOLTATORI</h2>
+        <div id="regiaChatBox"></div>
+        <div style="display:flex; gap:6px;"><input type="text" id="regiaChatInput" placeholder="Rispondi in diretta..." style="flex:1;"><button id="btnRegiaSendChat" class="btn-blue" style="width:auto;">Invia</button></div>
+      </div>
+    </div>
+  </div>
+  <script src="/regia.js"></script>
+</body>
+</html>
+
+
+
+
+

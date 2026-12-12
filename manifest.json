@@ -1,0 +1,16 @@
+{
+  "name": "Cre-Attivi On Air",
+  "short_name": "Cre-Attivi",
+  "description": "La web radio ufficiale di Cre-Attivi On Air",
+  "start_url": "/app.html",
+  "display": "standalone",
+  "background_color": "#121214",
+  "theme_color": "#e63946",
+  "icons": [
+    {
+      "src": "https://flaticon.com",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

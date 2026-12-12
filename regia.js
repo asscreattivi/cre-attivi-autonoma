@@ -1,0 +1,322 @@
+﻿let regiaPass = sessionStorage.getItem('regiaPass') || '';
+if (regiaPass === 'regia') document.getElementById('regiaLock').style.display = 'none';
+document.getElementById('btnUnlockRegia').onclick = () => {
+  const val = document.getElementById('regiaPassInput').value;
+  if (val === 'regia') {
+    regiaPass = val;
+    sessionStorage.setItem('regiaPass', val);
+    document.getElementById('regiaLock').style.display = 'none';
+  } else {
+    alert('Password errata');
+  }
+};
+let audioCtx, destNode, masterGain, micGain, musicGain, guestGain, guestAnalyser;
+let micRawNode, micEffectOut, micAnalyser, musicAnalyser, masterAnalyser;
+let mediaRecorder, ws, broadcastMode = null;
+let micActive = false, playlistFiles = [], currentTrack = 0;
+
+const musicPlayer = document.getElementById('musicPlayer');
+const statusEl = document.getElementById('status');
+
+async function initAudio() {
+  if (audioCtx) {
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    return;
+  }
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  destNode = audioCtx.createMediaStreamDestination();
+  masterGain = audioCtx.createGain();
+  masterGain.connect(destNode);
+
+  micAnalyser = audioCtx.createAnalyser();
+  musicAnalyser = audioCtx.createAnalyser();
+  masterAnalyser = audioCtx.createAnalyser();
+  masterGain.connect(masterAnalyser);
+
+  const musicSrc = audioCtx.createMediaElementSource(musicPlayer);
+  musicGain = audioCtx.createGain();
+  musicGain.gain.value = parseFloat(document.getElementById('musicVol').value);
+  musicSrc.connect(musicGain);
+  musicGain.connect(musicAnalyser);
+  musicGain.connect(masterGain);
+  musicGain.connect(audioCtx.destination);
+
+  micGain = audioCtx.createGain();
+  micGain.gain.value = 0;
+  micGain.connect(micAnalyser);
+  micGain.connect(masterGain);
+  micGain.connect(audioCtx.destination);
+
+  await setupMicrophone(document.getElementById('micSelect').value);
+  requestAnimationFrame(updateMeters);
+}
+
+async function setupMicrophone(deviceId) {
+  try {
+    if (micRawNode && micRawNode.mediaStream) micRawNode.mediaStream.getTracks().forEach(t => t.stop());
+    const constraints = { audio: deviceId ? { deviceId: { ideal: deviceId } } : true };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    if (micRawNode) micRawNode.disconnect();
+    micRawNode = audioCtx.createMediaStreamSource(stream);
+    applyVoiceFx(document.getElementById('voiceFx').value);
+  } catch (e) {
+    statusEl.textContent = 'Avviso Mic (solo musica attiva): ' + e.message;
+  }
+}
+
+function applyVoiceFx(type) {
+  if (!audioCtx || !micRawNode) return;
+  if (micEffectOut) micEffectOut.disconnect();
+  if (type === 'radio') {
+    const hp = audioCtx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 120;
+    const boost = audioCtx.createBiquadFilter(); boost.type = 'peaking'; boost.frequency.value = 3200; boost.gain.value = 6;
+    const comp = audioCtx.createDynamicsCompressor();
+    micRawNode.connect(hp); hp.connect(boost); boost.connect(comp); comp.connect(micGain);
+    micEffectOut = comp;
+  } else if (type === 'deep') {
+    const low = audioCtx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 220; low.gain.value = 10;
+    micRawNode.connect(low); low.connect(micGain);
+    micEffectOut = low;
+  } else if (type === 'robot') {
+    const bp = audioCtx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 3;
+    micRawNode.connect(bp); bp.connect(micGain);
+    micEffectOut = bp;
+  } else {
+    micRawNode.connect(micGain);
+    micEffectOut = micRawNode;
+  }
+}
+
+async function loadMicDevices() {
+  try {
+    await navigator.mediaDevices.getUserMedia({ audio: true });
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const sel = document.getElementById('micSelect');
+    sel.innerHTML = '';
+    devices.filter(d => d.kind === 'audioinput').forEach((d, idx) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId; opt.textContent = d.label || `Microfono ${idx + 1}`;
+      sel.appendChild(opt);
+    });
+  } catch (e) {}
+}
+loadMicDevices();
+
+document.getElementById('micSelect').onchange = async (e) => { if (!audioCtx) await initAudio(); else await setupMicrophone(e.target.value); };
+document.getElementById('voiceFx').onchange = (e) => applyVoiceFx(e.target.value);
+document.getElementById('micVol').oninput = (e) => { if (micActive && micGain) micGain.gain.value = parseFloat(e.target.value); };
+
+document.getElementById('btnTalk').onclick = async () => {
+  await initAudio();
+  micActive = !micActive;
+  const btn = document.getElementById('btnTalk');
+  const baseMusic = parseFloat(document.getElementById('musicVol').value);
+  const duck = parseFloat(document.getElementById('duckLevel').value);
+  if (micActive) {
+    micGain.gain.value = parseFloat(document.getElementById('micVol').value);
+    musicGain.gain.setTargetAtTime(baseMusic * duck, audioCtx.currentTime, 0.15);
+    btn.textContent = '[ON AIR] MICROFONO ATTIVO'; btn.className = 'btn-red';
+  } else {
+    micGain.gain.value = 0;
+    musicGain.gain.setTargetAtTime(baseMusic, audioCtx.currentTime, 0.25);
+    btn.textContent = 'ATTIVA MICROFONO (TALK)'; btn.className = 'btn-gray';
+  }
+};
+
+function getLevel(analyser) {
+  if (!analyser) return 0;
+  const arr = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(arr);
+  return Math.min(100, Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 1.6));
+}
+function updateMeters() {
+  document.getElementById('vuMic').style.width = getLevel(micAnalyser) + '%';
+  if (document.getElementById('vuMusic')) document.getElementById('vuMusic').style.width = getLevel(musicAnalyser) + '%';
+  document.getElementById('vuMaster').style.width = getLevel(masterAnalyser) + '%'; if (document.getElementById('vuGuest')) document.getElementById('vuGuest').style.width = getLevel(guestAnalyser) + '%';
+  requestAnimationFrame(updateMeters);
+}
+async function startBroadcast(mode) {
+  await initAudio();
+  ws.send(JSON.stringify({ type: 'start', mode, pass: regiaPass }));
+  mediaRecorder = new MediaRecorder(destNode.stream, { mimeType: 'audio/webm;codecs=opus' });
+  mediaRecorder.ondataavailable = e => { if (e.data.size > 0 && ws && ws.readyState === 1) ws.send(e.data); };
+  mediaRecorder.start(100);
+  broadcastMode = mode;
+}
+
+function stopBroadcast() {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'stop' }));
+  broadcastMode = null;
+  document.getElementById('btnOnAir').textContent = 'VAI IN ONDA (Live + Reg.)';
+  document.getElementById('btnRecOnly').textContent = 'Registra (Offline)';
+}
+
+document.getElementById('btnOnAir').onclick = () => {
+  if (broadcastMode === 'live') stopBroadcast();
+  else if (!broadcastMode) { document.getElementById('btnOnAir').textContent = 'TERMINA DIRETTA'; startBroadcast('live'); }
+};
+
+document.getElementById('btnRecOnly').onclick = () => {
+  if (broadcastMode === 'record') stopBroadcast();
+  else if (!broadcastMode) { document.getElementById('btnRecOnly').textContent = 'FERMA REGISTRAZIONE'; startBroadcast('record'); }
+};
+
+document.getElementById('btnOpenRec').onclick = () => fetch('/api/open-recordings', { method: 'POST' });
+document.getElementById('btnRestartAutoDj').onclick = async () => { await fetch('/api/restart-autodj', { method: 'POST', headers: { 'x-regia-pass': regiaPass } }); refreshRadioEngine(); };
+
+document.getElementById('musicFiles').onchange = (e) => {
+  playlistFiles = Array.from(e.target.files);
+  const ul = document.getElementById('playlist');
+  ul.innerHTML = '';
+  playlistFiles.forEach((f, i) => {
+    const li = document.createElement('li');
+    li.textContent = `${i + 1}. ${f.name}`;
+    li.onclick = () => playTrack(i);
+    ul.appendChild(li);
+  });
+  if (playlistFiles.length) playTrack(0);
+};
+
+async function playTrack(idx) {
+  if (!playlistFiles[idx]) return;
+  await initAudio();
+  currentTrack = idx;
+  musicPlayer.src = URL.createObjectURL(playlistFiles[idx]);
+  musicPlayer.play();
+  document.querySelectorAll('#playlist li').forEach((el, i) => el.classList.toggle('active', i === idx));
+}
+
+document.getElementById('btnPrev').onclick = () => playTrack((currentTrack - 1 + playlistFiles.length) % playlistFiles.length);
+document.getElementById('btnNext').onclick = () => playTrack((currentTrack + 1) % playlistFiles.length);
+musicPlayer.onended = () => { if (document.getElementById('autoNext').checked) playTrack((currentTrack + 1) % playlistFiles.length); };
+document.getElementById('musicVol').oninput = (e) => { if (musicGain && !micActive) musicGain.gain.value = parseFloat(e.target.value); };
+
+function setupJingle(fileId, playId, stopId) {
+  const audio = new Audio();
+  let connected = false;
+  document.getElementById(fileId).onchange = (e) => { if (e.target.files[0]) audio.src = URL.createObjectURL(e.target.files[0]); };
+  document.getElementById(playId).onclick = async () => {
+    if (!audio.src) return;
+    await initAudio();
+    if (!connected) { const src = audioCtx.createMediaElementSource(audio); src.connect(masterGain); src.connect(audioCtx.destination); connected = true; }
+    audio.currentTime = 0; audio.play();
+  };
+  document.getElementById(stopId).onclick = () => { audio.pause(); audio.currentTime = 0; };
+}
+setupJingle('j1File', 'playJ1', 'stopJ1');
+setupJingle('j2File', 'playJ2', 'stopJ2');
+
+const aiAudio = new Audio();
+let aiConnected = false;
+document.getElementById('btnSpeakAi').onclick = async () => {
+  const text = document.getElementById('aiText').value.trim();
+  if (!text) return;
+  await initAudio();
+  if (document.getElementById('aiEngine').value === 'browser') { window.speechSynthesis.cancel(); window.speechSynthesis.speak(new SpeechSynthesisUtterance(text)); return; }
+  const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-regia-pass': regiaPass }, body: JSON.stringify({ text, voiceId: document.getElementById('aiVoice').value, apiKey: document.getElementById('elApiKey').value.trim() }) });
+  if (!res.ok) return alert('Errore ElevenLabs: verifica API Key');
+  aiAudio.src = URL.createObjectURL(await res.blob());
+  if (!aiConnected) { const src = audioCtx.createMediaElementSource(aiAudio); src.connect(masterGain); src.connect(audioCtx.destination); aiConnected = true; }
+  aiAudio.play();
+};
+document.getElementById('btnStopAi').onclick = () => { aiAudio.pause(); aiAudio.currentTime = 0; window.speechSynthesis.cancel(); };
+
+document.getElementById('btnLoadVdo').onclick = () => { document.getElementById('vdoFrame').src = document.getElementById('vdoUrl').value.trim(); };
+document.getElementById('btnCaptureGuest').onclick = async () => {
+  await initAudio();
+  const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+  const src = audioCtx.createMediaStreamSource(stream);
+  guestGain = audioCtx.createGain(); guestGain.gain.value = parseFloat(document.getElementById('guestVol').value); guestAnalyser = audioCtx.createAnalyser(); src.connect(guestGain); guestGain.connect(guestAnalyser); guestGain.connect(masterGain); guestGain.connect(audioCtx.destination);
+};
+document.getElementById('guestVol').oninput = (e) => { if (guestGain) guestGain.gain.value = parseFloat(e.target.value); };
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}`);
+  ws.onmessage = (e) => {
+    try {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'started') statusEl.textContent = `Stato: IN ONDA (${msg.mode}) - File: ${msg.recFile}`;
+      if (msg.type === 'stopped') statusEl.textContent = 'Stato: AutoDJ attiva (Registrazione salvata)';
+      if (msg.type === 'chat') {
+        const box = document.getElementById('regiaChatBox');
+        const div = document.createElement('div');
+        div.className = 'chat-line' + (msg.isStudio ? ' studio' : '');
+        div.innerHTML = `<b>${msg.author}:</b> ${msg.text}`;
+        box.appendChild(div); box.scrollTop = box.scrollHeight;
+      }
+    } catch (err) {}
+  };
+  ws.onclose = () => setTimeout(connectWS, 3000);
+}
+connectWS();
+
+document.getElementById('btnRegiaSendChat').onclick = () => {
+  const inp = document.getElementById('regiaChatInput');
+  const text = inp.value.trim();
+  if (!text || !ws || ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: 'chat', author: 'Regia Cre-Attivi', text, isStudio: true, pass: regiaPass }));
+  inp.value = '';
+};
+
+let progData = [];
+async function refreshRadioEngine() {
+  try {
+    const st = await (await fetch('/api/radio-status')).json();
+    const labelMap = { autodj: 'AutoDJ 24/7 in onda', puntata: 'Puntata Programmata in onda', live: 'DIRETTA LIVE REGIA IN ONDA', idle: 'In attesa (aggiungi MP3 in autodj)' };
+    document.getElementById('radioEngineStatus').textContent = `${labelMap[st.source] || st.source} | Ascoltatori: ${st.listeners} | Brani AutoDJ: ${st.autodjFiles.length}`;
+    const sel = document.getElementById('progFileSelect');
+    const currentVal = sel.value;
+    sel.innerHTML = '<option value="">Seleziona MP3 caricato...</option>';
+    st.puntateFiles.forEach(f => { const opt = document.createElement('option'); opt.value = f; opt.textContent = f; sel.appendChild(opt); });
+    if (currentVal) sel.value = currentVal;
+  } catch (e) {}
+}
+
+async function loadProg() {
+  progData = await (await fetch('/api/programmazione')).json();
+  const list = document.getElementById('progList');
+  list.innerHTML = '';
+  progData.forEach((p, idx) => {
+    const div = document.createElement('div');
+    div.className = 'pal-item';
+    div.innerHTML = `<span><b>${p.giorno.toUpperCase()} ${p.ora}</b> - ${p.file}</span><button class="btn-red" style="padding:2px 6px;" onclick="delProg(${idx})">X</button>`;
+    list.appendChild(div);
+  });
+}
+
+window.delProg = async (idx) => {
+  progData.splice(idx, 1);
+  await fetch('/api/programmazione', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-regia-pass': regiaPass }, body: JSON.stringify(progData) });
+  loadProg();
+};
+
+document.getElementById('btnUploadPuntata').onclick = async () => {
+  const f = document.getElementById('puntataFile').files[0];
+  if (!f) return alert('Seleziona prima un file MP3 dal PC');
+  const fd = new FormData(); fd.append('file', f);
+  const res = await fetch('/api/upload-puntata', { method: 'POST', headers: { 'x-regia-pass': regiaPass }, body: fd });
+  if (res.ok) { alert('Puntata caricata nella cartella puntate!'); refreshRadioEngine(); }
+};
+
+document.getElementById('btnAddProg').onclick = async () => {
+  const file = document.getElementById('progFileSelect').value;
+  if (!file) return alert('Seleziona una puntata MP3 dall\'elenco');
+  progData.push({ giorno: document.getElementById('progDay').value, ora: document.getElementById('progTime').value, file });
+  await fetch('/api/programmazione', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-regia-pass': regiaPass }, body: JSON.stringify(progData) });
+  loadProg();
+};
+
+refreshRadioEngine();
+loadProg();
+setInterval(refreshRadioEngine, 10000);
+
+setInterval(() => {
+  const el = document.getElementById('regiaClock');
+  if (el) el.textContent = new Date().toLocaleTimeString('it-IT', { timeZone: 'Europe/Rome', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' }).toUpperCase();
+}, 1000);
+
+
+
+

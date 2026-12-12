@@ -1,0 +1,273 @@
+﻿const express = require('express');
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const WebSocket = require('ws');
+const multer = require('multer');
+
+const app = express();
+const server = http.createServer(app);
+const wss = new WebSocket.Server({ server });
+
+app.use(express.json());
+app.use(express.static(__dirname));
+const REGIA_PASSWORD = process.env.REGIA_PASSWORD || 'regia';
+function checkRegiaAuth(req, res, next) {
+  if (req.headers['x-regia-pass'] !== REGIA_PASSWORD) {
+    return res.status(401).json({ error: 'Password Regia errata o mancante' });
+  }
+  next();
+}
+
+const autodjDir = path.join(__dirname, 'autodj');
+const puntateDir = path.join(__dirname, 'puntate');
+const recDir = path.join(__dirname, 'registrazioni');
+const progPath = path.join(__dirname, 'programmazione.json');
+const palinsestoPath = path.join(__dirname, 'palinsesto.json');
+
+[autodjDir, puntateDir, recDir].forEach(d => { if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true }); });
+if (!fs.existsSync(progPath)) fs.writeFileSync(progPath, JSON.stringify([], null, 2));
+
+const uploadPuntata = multer({ dest: puntateDir });
+app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'app.html')));
+
+let clients = new Set();
+let currentSource = 'idle';
+let bgFfmpeg = null;
+let liveFfmpeg = null;
+let autodjIndex = 0;
+let lastTriggeredKey = '';
+
+function broadcastAudio(chunk) {
+  for (const res of clients) {
+    if (!res.writableEnded) res.write(chunk);
+  }
+}
+
+let bgToken = 0;
+function stopBgProcess() {
+  bgToken++;
+  if (bgFfmpeg) {
+    try { bgFfmpeg.stdout.removeAllListeners(); bgFfmpeg.kill('SIGKILL'); } catch (e) {}
+    bgFfmpeg = null;
+  }
+}
+
+function playMp3File(filePath, modeLabel, onFinish) {
+  stopBgProcess();
+  const myToken = bgToken;
+  currentSource = modeLabel;
+  bgFfmpeg = spawn('ffmpeg', [
+    '-re', '-i', filePath,
+    '-vn', '-af', 'aresample=async=1', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+    '-f', 'mp3', 'pipe:1'
+  ]);
+  bgFfmpeg.stdout.on('data', (chunk) => {
+    if (myToken === bgToken && currentSource !== 'live') broadcastAudio(chunk);
+  });
+  bgFfmpeg.on('close', () => {
+    if (myToken === bgToken) {
+      bgFfmpeg = null;
+      if (currentSource === modeLabel && onFinish) onFinish();
+    }
+  });
+}
+
+function startAutoDjLoop() {
+  if (currentSource === 'live') return;
+  const files = fs.readdirSync(autodjDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i)).sort();
+  if (files.length === 0) { currentSource = 'idle'; return; }
+  const track = files[autodjIndex % files.length];
+  autodjIndex++;
+  playMp3File(path.join(autodjDir, track), 'autodj', () => { if (currentSource !== 'live') startAutoDjLoop(); });
+}
+
+setInterval(() => {
+  if (currentSource === 'live' || currentSource === 'puntata') return;
+  const dtf = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Rome',
+    weekday: 'long', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false
+  });
+  const parts = Object.fromEntries(dtf.formatToParts(new Date()).map(p => [p.type, p.value]));
+  const mapGiorni = { Sunday: 'domenica', Monday: 'lunedi', Tuesday: 'martedi', Wednesday: 'mercoledi', Thursday: 'giovedi', Friday: 'venerdi', Saturday: 'sabato' };
+  const giornoOggi = mapGiorni[parts.weekday];
+  const oraAttuale = `${parts.hour}:${parts.minute}`;
+  const triggerKey = `${parts.year}-${parts.month}-${parts.day}_${oraAttuale}`;
+  if (triggerKey === lastTriggeredKey) return;
+  try {
+    const lista = JSON.parse(fs.readFileSync(progPath, 'utf8'));
+    const match = lista.find(p => p.giorno === giornoOggi && p.ora === oraAttuale);
+    if (match) {
+      const fullPath = path.join(puntateDir, match.file);
+      if (fs.existsSync(fullPath)) {
+        lastTriggeredKey = triggerKey;
+        console.log(`[PROGRAMMAZIONE] Avvio puntata: ${match.file} (${giornoOggi} ${oraAttuale})`);
+        playMp3File(fullPath, 'puntata', () => { if (currentSource !== 'live') startAutoDjLoop(); });
+      } else {
+        console.log(`[PROGRAMMAZIONE] File non trovato: ${fullPath}`);
+      }
+    }
+  } catch (e) { console.error('[PROGRAMMAZIONE] Errore:', e.message); }
+}, 5000);
+
+app.get('/live-stream', (req, res) => {
+  if (currentSource === 'idle') startAutoDjLoop();
+  if (currentSource === 'idle') return res.status(503).end();
+  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Cache-Control', 'no-cache, no-store');
+  res.setHeader('Connection', 'keep-alive');
+  clients.add(res);
+  req.on('close', () => clients.delete(res));
+});
+app.get('/api/radio-status', (req, res) => {
+  res.json({
+    source: currentSource,
+    listeners: clients.size,
+    autodjFiles: fs.readdirSync(autodjDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i)),
+    puntateFiles: fs.readdirSync(puntateDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i))
+  });
+});
+
+app.get('/api/programmazione', (req, res) => {
+  try { res.json(JSON.parse(fs.readFileSync(progPath, 'utf8'))); }
+  catch (e) { res.json([]); }
+});
+
+app.post('/api/upload-puntata', checkRegiaAuth, uploadPuntata.single('file'), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Nessun file ricevuto' });
+  const safeName = req.file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_');
+  fs.renameSync(req.file.path, path.join(puntateDir, safeName));
+  res.json({ success: true, file: safeName });
+});
+
+app.post('/api/programmazione', checkRegiaAuth, (req, res) => {
+  try {
+    fs.writeFileSync(progPath, JSON.stringify(req.body, null, 2));
+    res.json({ success: true });
+  } catch (e) { res.status(500).json({ error: 'Errore salvataggio programmazione' }); }
+});
+
+const GOOGLE_SHEET_CSV = 'https://google.com';
+
+function parseCsvLine(line) {
+  const res = [];
+  let cur = '', inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (ch === ',' && !inQuotes) { res.push(cur.trim()); cur = ''; }
+    else cur += ch;
+  }
+  res.push(cur.trim());
+  return res;
+}
+
+app.get('/api/palinsesto', (req, res) => {
+  const fetchCsv = (url) => {
+    https.get(url, (resp) => {
+      if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) return fetchCsv(resp.headers.location);
+      let csv = '';
+      resp.on('data', chunk => csv += chunk);
+      resp.on('end', () => {
+        const result = { lunedi: [], martedi: [], mercoledi: [], giovedi: [], venerdi: [], sabato: [], domenica: [] };
+        csv.split(/\r?\n/).slice(1).forEach(line => {
+          if (!line.trim()) return;
+          const [giornoRaw, inizio, fine, programma, speaker] = parseCsvLine(line);
+          const giorno = (giornoRaw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+          if (result[giorno]) result[giorno].push({ inizio: inizio || '', fine: fine || '', programma: programma || '', speaker: speaker || '' });
+        });
+        res.json(result);
+      });
+    }).on('error', () => {
+      try { res.json(JSON.parse(fs.readFileSync(palinsestoPath, 'utf8'))); }
+      catch (e) { res.status(500).json({ error: 'Errore lettura palinsesto' }); }
+    });
+  };
+  fetchCsv(GOOGLE_SHEET_CSV);
+});
+
+app.post('/api/tts', (req, res) => {
+  const { text, voiceId, apiKey } = req.body;
+  if (!text || !apiKey) return res.status(400).json({ error: 'Dati mancanti' });
+  const postData = JSON.stringify({ text, model_id: 'eleven_multilingual_v2' });
+  const options = {
+    hostname: 'api.elevenlabs.io',
+    path: `/v1/text-to-speech/${voiceId || '21m00Tcm4TlvDq8ikWAM'}`,
+    method: 'POST',
+    headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json', 'Accept': 'audio/mpeg' }
+  };
+  const apiReq = https.request(options, (apiRes) => {
+    if (apiRes.statusCode !== 200) return res.status(apiRes.statusCode).end();
+    res.setHeader('Content-Type', 'audio/mpeg');
+    apiRes.pipe(res);
+  });
+  apiReq.on('error', () => res.status(500).end());
+  apiReq.write(postData);
+  apiReq.end();
+});
+
+app.post('/api/restart-autodj', checkRegiaAuth, (req, res) => { if (currentSource !== 'live') { startAutoDjLoop(); } res.json({ success: true }); });
+
+app.post('/api/open-recordings', (req, res) => {
+  if (process.platform === 'win32') spawn('explorer', [recDir]);
+  res.json({ success: true });
+});
+
+wss.on('connection', (ws) => {
+  ws.on('message', (data, isBinary) => {
+    if (!isBinary) {
+      let msg;
+      try { msg = JSON.parse(data.toString()); } catch (e) { return; }
+      if (msg.type === 'chat') { if (msg.isStudio && msg.pass !== REGIA_PASSWORD) return;
+        wss.clients.forEach(c => { if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(msg)); });
+        return;
+      }
+      if (msg.type === 'start') { if (msg.pass !== REGIA_PASSWORD) { ws.send(JSON.stringify({ type: 'auth_error' })); return; }
+        if (liveFfmpeg) { try { liveFfmpeg.stdin.end(); } catch (e) {} liveFfmpeg = null; }
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const recFileName = `puntata_${timestamp}.mp3`;
+        const recFilePath = path.join(recDir, recFileName);
+        let ffmpegArgs = ['-f', 'webm', '-i', 'pipe:0', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2'];
+        if (msg.mode === 'live') {
+          stopBgProcess();
+          currentSource = 'live';
+          ffmpegArgs.push('-f', 'tee', '-map', '0:a', `[f=mp3]pipe:1|[f=mp3]${recFilePath.replace(/\\/g, '/')}`);
+        } else {
+          ffmpegArgs.push('-f', 'mp3', recFilePath);
+        }
+        liveFfmpeg = spawn('ffmpeg', ffmpegArgs);
+        liveFfmpeg.stdin.on('error', () => {});
+        if (msg.mode === 'live') liveFfmpeg.stdout.on('data', (chunk) => broadcastAudio(chunk));
+        liveFfmpeg.on('close', () => {
+          liveFfmpeg = null;
+          if (msg.mode === 'live') { currentSource = 'idle'; startAutoDjLoop(); }
+          ws.send(JSON.stringify({ type: 'stopped' }));
+        });
+        ws.send(JSON.stringify({ type: 'started', mode: msg.mode, recFile: recFileName }));
+      } else if (msg.type === 'stop') {
+        if (liveFfmpeg) { try { liveFfmpeg.stdin.end(); } catch (e) {} liveFfmpeg = null; }
+      }
+    } else {
+      if (liveFfmpeg && liveFfmpeg.stdin.writable) liveFfmpeg.stdin.write(data);
+    }
+  });
+  ws.on('close', () => { if (liveFfmpeg) { try { liveFfmpeg.stdin.end(); } catch (e) {} liveFfmpeg = null; } });
+});
+
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, () => {
+  console.log('====================================================');
+  console.log(`Regia Radio Autonoma avviata su: http://localhost:${PORT}/regia.html`);
+  console.log(`App Ascoltatori su:              http://localhost:${PORT}/app.html`);
+  console.log('====================================================');
+  startAutoDjLoop();
+});
+
+
+
+
+
+
