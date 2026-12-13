@@ -59,27 +59,45 @@ function startGocast() {
   gocastActive = true;
 
   const portNum = parseInt(u.port || '8010', 10);
-  console.log(`[GOCAST] Tentativo TLS+SOURCE su ${u.hostname}:${portNum}${mount}...`);
+  const tryHttpPut = () => {
+    if (!gocastActive) return;
+    console.log(`[GOCAST] Connessione HTTP/PUT a ${u.hostname}:${portNum}${mount}...`);
+    const req = http.request({
+      hostname: u.hostname, port: portNum, path: mount, method: 'PUT',
+      headers: {
+        'Authorization': 'Basic ' + auth, 'Content-Type': 'audio/mpeg',
+        'User-Agent': 'CreAttivi/1.0', 'Ice-Name': 'Cre-Attivi On Air',
+        'Ice-Public': '1', 'Ice-Bitrate': '128'
+      }
+    }, (res) => {
+      console.log('[GOCAST] Risposta HTTP/PUT:', res.statusCode, res.statusMessage);
+      if (res.statusCode !== 200) { gocastReq = null; if (gocastActive) setTimeout(startGocast, 5000); }
+    });
+    req.on('error', (e) => { console.error('[GOCAST PUT ERR]', e.message); gocastReq = null; if (gocastActive) setTimeout(startGocast, 5000); });
+    req.on('close', () => { gocastReq = null; if (gocastActive) setTimeout(startGocast, 5000); });
+    req.flushHeaders();
+    gocastReq = req;
+  };
+
+  console.log(`[GOCAST] Connessione TLS/SOURCE a ${u.hostname}:${portNum}${mount}...`);
   const sock = require('tls').connect({ host: u.hostname, port: portNum, servername: u.hostname, rejectUnauthorized: false }, () => {
     const hdr = `SOURCE ${mount} ICE/1.0\r\nAuthorization: Basic ${auth}\r\nUser-Agent: CreAttivi/1.0\r\nContent-Type: audio/mpeg\r\nIce-Name: Cre-Attivi On Air\r\nIce-Public: 1\r\nIce-Bitrate: 128\r\n\r\n`;
     sock.write(hdr);
   });
-  sock.setTimeout(8000);
-  sock.on('timeout', () => { console.log('[GOCAST] Timeout TLS'); sock.destroy(); });
+  let tlsOk = false;
   sock.once('data', (d) => {
     const resp = d.toString();
     console.log('[GOCAST] Risposta TLS:', resp.trim());
-    if (/200 OK|OK2/i.test(resp)) {
-      gocastReq = sock;
-    } else {
-      sock.destroy();
-    }
+    if (/200 OK|OK2/i.test(resp)) { tlsOk = true; gocastReq = sock; }
+    else { sock.destroy(); }
   });
-  sock.on('error', (e) => { console.error('[GOCAST TLS ERR]', e.message); });
+  sock.on('error', (e) => {
+    console.log('[GOCAST] TLS non supportato, passo a HTTP/PUT:', e.message);
+    if (!tlsOk) tryHttpPut();
+  });
   sock.on('close', () => {
-    console.log('[GOCAST] Socket chiusa');
     gocastReq = null;
-    if (gocastActive) setTimeout(startGocast, 5000);
+    if (gocastActive && tlsOk) setTimeout(startGocast, 5000);
   });
   return true;
 }
@@ -368,6 +386,8 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
+
 
 
 
