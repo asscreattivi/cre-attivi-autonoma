@@ -38,6 +38,9 @@ let clients = new Set();
 let currentSource = 'idle';
 let currentTrackName = '';
 let peakListeners = 0;
+const chatHistPath = path.join(__dirname, 'chat_history.json');
+let chatHistory = [];
+try { if (fs.existsSync(chatHistPath)) chatHistory = JSON.parse(fs.readFileSync(chatHistPath, 'utf8')); } catch (e) {}
 let bgFfmpeg = null;
 let liveFfmpeg = null;
 let autodjIndex = 0;
@@ -238,12 +241,21 @@ app.post('/api/open-recordings', (req, res) => {
 });
 
 wss.on('connection', (ws) => {
+  const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+  chatHistory = chatHistory.filter(m => m.ts > cutoff);
+  if (chatHistory.length) ws.send(JSON.stringify({ type: 'chat_history', messages: chatHistory }));
   ws.on('message', (data, isBinary) => {
     if (!isBinary) {
       let msg;
       try { msg = JSON.parse(data.toString()); } catch (e) { return; }
-      if (msg.type === 'chat') { if (msg.isStudio && msg.pass !== REGIA_PASSWORD) return;
-        wss.clients.forEach(c => { if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(msg)); });
+            if (msg.type === 'chat') {
+        if (msg.isStudio && msg.pass !== REGIA_PASSWORD) return;
+        const entry = { type: 'chat', author: msg.author, text: msg.text, isStudio: !!msg.isStudio, ts: Date.now() };
+        const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
+        chatHistory = chatHistory.filter(m => m.ts > cutoff).slice(-29);
+        chatHistory.push(entry);
+        try { fs.writeFileSync(chatHistPath, JSON.stringify(chatHistory)); } catch (e) {}
+        wss.clients.forEach(c => { if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(entry)); });
         return;
       }
       if (msg.type === 'start') { if (msg.pass !== REGIA_PASSWORD) { ws.send(JSON.stringify({ type: 'auth_error' })); return; }
@@ -287,6 +299,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 

@@ -239,6 +239,17 @@ function connectWS() {
       const msg = JSON.parse(e.data);
       if (msg.type === 'started') statusEl.textContent = `Stato: IN ONDA (${msg.mode}) - File: ${msg.recFile}`;
       if (msg.type === 'stopped') statusEl.textContent = 'Stato: AutoDJ attiva (Registrazione salvata)';
+            if (msg.type === 'chat_history') {
+        const box = document.getElementById('regiaChatBox');
+        box.innerHTML = '';
+        msg.messages.forEach(m => {
+          const div = document.createElement('div');
+          div.className = 'chat-line' + (m.isStudio ? ' studio' : '');
+          div.innerHTML = `<b>${m.author}:</b> ${m.text}`;
+          box.appendChild(div);
+        });
+        box.scrollTop = box.scrollHeight;
+      }
       if (msg.type === 'chat') {
         const box = document.getElementById('regiaChatBox');
         const div = document.createElement('div');
@@ -350,3 +361,4 @@ document.getElementById('btnMonitorOnda').onclick = async () => {
 setInterval(() => {
   if (document.getElementById('vuReturn')) document.getElementById('vuReturn').style.width = (returnActive ? getLevel(returnAnalyser) : 0) + '%';
 }, 80);
+

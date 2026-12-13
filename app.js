@@ -146,13 +146,14 @@ function connectChat() {
   ws.onmessage = (e) => {
     try {
       const data = JSON.parse(e.data);
-      if (data.type === 'chat') appendMessage(data.author, data.text, data.isStudio);
+      if (data.type === 'chat_history') { msgBoxClear(); data.messages.forEach(m => appendMessage(m.author, m.text, m.isStudio)); } else if (data.type === 'chat') appendMessage(data.author, data.text, data.isStudio);
     } catch (err) {}
   };
   ws.onclose = () => setTimeout(connectChat, 3000);
 }
 connectChat();
 
+function msgBoxClear() { const w = chatBox.querySelector('.msg.studio'); chatBox.innerHTML = ''; if (w) chatBox.appendChild(w); }
 function appendMessage(author, text, isStudio) {
   const div = document.createElement('div');
   div.className = 'msg' + (isStudio ? ' studio' : '');
@@ -174,10 +175,11 @@ document.getElementById('btnSendChat').onclick = () => {
 setInterval(async () => {
   try {
     const st = await (await fetch('/api/radio-status')).json();
-    const el = document.getElementById('statusText') || document.querySelector('.player-card p');
+    const el = document.getElementById('playerStatus');
     if (el && st.currentTrack) {
       const cleanName = st.currentTrack.replace(/\.(mp3|ogg|wav|m4a|flac)$/i, '').replace(/_/g, ' ');
       el.textContent = (st.source === 'live' ? 'IN DIRETTA: ' : 'In onda: ') + cleanName;
     }
   } catch (e) {}
 }, 8000);
+
