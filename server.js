@@ -214,7 +214,7 @@ app.get('/api/palinsesto', (req, res) => {
 });
 
 app.post('/api/tts', (req, res) => {
-  const { text, voiceId, apiKey } = req.body;
+  const text = req.body.text, voiceId = req.body.voiceId, apiKey = req.body.apiKey || process.env.ELEVENLABS_API_KEY;
   if (!text || !apiKey) return res.status(400).json({ error: 'Dati mancanti' });
   const postData = JSON.stringify({ text, model_id: 'eleven_multilingual_v2' });
   const options = {
@@ -299,6 +299,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
