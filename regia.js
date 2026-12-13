@@ -264,7 +264,7 @@ let progData = [];
 async function refreshRadioEngine() {
   try {
     const st = await (await fetch('/api/radio-status')).json();
-    const labelMap = { autodj: 'AutoDJ 24/7 in onda', puntata: 'Puntata Programmata in onda', live: 'DIRETTA LIVE REGIA IN ONDA', idle: 'In attesa (aggiungi MP3 in autodj)' };
+    const labelMap = { autodj: 'AutoDJ: ' + (st.currentTrack || 'in onda'), puntata: 'Puntata: ' + (st.currentTrack || 'in onda'), live: 'DIRETTA LIVE REGIA', idle: 'In attesa (aggiungi audio)' };
     document.getElementById('radioEngineStatus').textContent = `${labelMap[st.source] || st.source} | Ascoltatori: ${st.listeners} | Brani AutoDJ: ${st.autodjFiles.length}`;
     const sel = document.getElementById('progFileSelect');
     const currentVal = sel.value;
@@ -320,3 +320,33 @@ setInterval(() => {
 
 
 
+
+const returnAudio = new Audio();
+returnAudio.crossOrigin = 'anonymous';
+let returnAnalyser, returnActive = false;
+document.getElementById('btnMonitorOnda').onclick = async () => {
+  await initAudio();
+  const btn = document.getElementById('btnMonitorOnda');
+  if (!returnActive) {
+    returnAudio.src = '/live-stream?t=' + Date.now();
+    if (!returnAnalyser) {
+      const src = audioCtx.createMediaElementSource(returnAudio);
+      returnAnalyser = audioCtx.createAnalyser();
+      src.connect(returnAnalyser);
+      src.connect(audioCtx.destination);
+    }
+    returnAudio.play();
+    returnActive = true;
+    btn.textContent = 'Stop Onda';
+    btn.className = 'btn-green';
+  } else {
+    returnAudio.pause();
+    returnAudio.src = '';
+    returnActive = false;
+    btn.textContent = 'Ascolta Onda';
+    btn.className = 'btn-gray';
+  }
+};
+setInterval(() => {
+  if (document.getElementById('vuReturn')) document.getElementById('vuReturn').style.width = (returnActive ? getLevel(returnAnalyser) : 0) + '%';
+}, 80);

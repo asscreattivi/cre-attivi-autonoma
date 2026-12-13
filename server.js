@@ -36,6 +36,8 @@ app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'app.html')));
 
 let clients = new Set();
 let currentSource = 'idle';
+let currentTrackName = '';
+let peakListeners = 0;
 let bgFfmpeg = null;
 let liveFfmpeg = null;
 let autodjIndex = 0;
@@ -60,6 +62,7 @@ function playMp3File(filePath, modeLabel, onFinish) {
   stopBgProcess();
   const myToken = bgToken;
   currentSource = modeLabel;
+  currentTrackName = path.basename(filePath);
   bgFfmpeg = spawn(ffmpegPath, [
     '-re', '-i', filePath,
     '-vn', '-af', 'aresample=async=1', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2',
@@ -120,12 +123,29 @@ app.get('/live-stream', (req, res) => {
   res.setHeader('Content-Type', 'audio/mpeg');
   res.setHeader('Cache-Control', 'no-cache, no-store');
   res.setHeader('Connection', 'keep-alive');
+    const joinTime = Date.now();
   clients.add(res);
-  req.on('close', () => clients.delete(res));
+  if (clients.size > peakListeners) peakListeners = clients.size;
+  req.on('close', () => {
+    clients.delete(res);
+    const mins = Math.max(1, Math.round((Date.now() - joinTime) / 60000));
+    const peak = Math.max(1, peakListeners);
+    if (clients.size === 0) peakListeners = 0;
+    const body = `entry.234649683=${mins}&entry.1585893179=${peak}`;
+    const r = https.request({
+      hostname: 'docs.google.com',
+      path: '/forms/d/e/1FAIpQLSelOjFpRzT5ttBoHTC7bDFDPOHXcELxYJl4ddtm4UWFcmFsaw/formResponse',
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) }
+    }, () => {});
+    r.on('error', () => {});
+    r.write(body);
+    r.end();
+  });
 });
 app.get('/api/radio-status', (req, res) => {
   res.json({
-    source: currentSource,
+    source: currentSource, currentTrack: currentTrackName,
     listeners: clients.size,
     autodjFiles: fs.readdirSync(autodjDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i)),
     puntateFiles: fs.readdirSync(puntateDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i))
@@ -235,6 +255,7 @@ wss.on('connection', (ws) => {
         if (msg.mode === 'live') {
           stopBgProcess();
           currentSource = 'live';
+          currentTrackName = 'Diretta Live Studio';
           ffmpegArgs.push('-f', 'tee', '-map', '0:a', `[f=mp3]pipe:1|[f=mp3]${recFilePath.replace(/\\/g, '/')}`);
         } else {
           ffmpegArgs.push('-f', 'mp3', recFilePath);
@@ -266,6 +287,8 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
+
 
 
 
