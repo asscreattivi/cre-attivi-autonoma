@@ -55,7 +55,6 @@ btnPlay.onclick = () => {
 document.getElementById('volSlider').oninput = (e) => { audio.volume = e.target.value; };
 
 const giorni = new Array('domenica', 'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato');
-const giorni = ['domenica', 'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato'];
 const nomiGiorni = new Array('Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab');
 const ordineGiorni = new Array(1, 2, 3, 4, 5, 6, 0);
 let palinsestoData = {};
@@ -183,5 +182,6 @@ setInterval(async () => {
     }
   } catch (e) {}
 }, 8000);
+
 
 
