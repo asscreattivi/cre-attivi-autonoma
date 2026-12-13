@@ -97,6 +97,21 @@
         <div style="display:flex; gap:6px; margin-bottom:8px;"><select id="progFileSelect" style="flex:1;"><option value="">Seleziona MP3 caricato...</option></select><button id="btnAddProg" class="btn-green">Pianifica</button></div>
         <div id="progList" style="max-height:95px; overflow-y:auto; font-size:0.8rem;"></div>
       </div>
+            <div class="box">
+        <h2 style="display:flex; justify-content:space-between; align-items:center;">
+          <span>PALINSESTO SETTIMANALE</span>
+          <div style="display:flex; gap:5px;">
+            <select id="regiaPalDay" style="padding:2px 6px; font-size:0.78rem;">
+              <option value="lunedi">Lunedì</option><option value="martedi">Martedì</option>
+              <option value="mercoledi">Mercoledì</option><option value="giovedi">Giovedì</option>
+              <option value="venerdi">Venerdì</option><option value="sabato">Sabato</option>
+              <option value="domenica">Domenica</option>
+            </select>
+            <button id="btnRefreshPal" class="btn-gray" style="padding:2px 8px; font-size:0.75rem;">Aggiorna</button>
+          </div>
+        </h2>
+        <div id="regiaPalList" style="max-height:110px; overflow-y:auto; font-size:0.8rem;">Caricamento palinsesto...</div>
+      </div>
       <div class="box">
         <h2>5. OSPITI IN DIRETTA (VDO.NINJA)</h2>
         <div style="display:flex; gap:6px; margin-bottom:6px;"><input type="text" id="vdoUrl" placeholder="Incolla link stanza VDO.Ninja..." style="flex:1;"><button id="btnLoadVdo" class="btn-blue">Carica</button></div>
@@ -113,6 +128,7 @@
   <script src="/regia.js"></script>
 </body>
 </html>
+
 
 
 

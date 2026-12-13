@@ -174,7 +174,7 @@ app.post('/api/programmazione', checkRegiaAuth, (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Errore salvataggio programmazione' }); }
 });
 
-const GOOGLE_SHEET_CSV = 'https://google.com';
+const GOOGLE_SHEET_CSV = 'https://google.com' + '2PACX-1vR6fM5s4_LHq0iSXbqqhXHHLQoS1MVFcC2GWUyV8BhSUWxbwfOVEMcPTtNYVpfX_WXEVWjIEwfWJ_iX/pub?output=csv';
 
 function parseCsvLine(line) {
   const res = [];
@@ -299,6 +299,12 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
+
+
+
+
+
 
 
 

@@ -362,3 +362,31 @@ setInterval(() => {
   if (document.getElementById('vuReturn')) document.getElementById('vuReturn').style.width = (returnActive ? getLevel(returnAnalyser) : 0) + '%';
 }, 80);
 
+
+let regiaPalData = {};
+const giorniWeek = ['domenica', 'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato'];
+document.getElementById('regiaPalDay').value = giorniWeek[new Date().getDay()];
+
+function renderRegiaPal() {
+  const day = document.getElementById('regiaPalDay').value;
+  const list = document.getElementById('regiaPalList');
+  const items = regiaPalData[day] || [];
+  if (!items.length) {
+    list.innerHTML = '<div style="color:#9ca3af; padding:4px;">Nessun programma inserito per questo giorno.</div>';
+    return;
+  }
+  list.innerHTML = items.map(it => `<div class="pal-item"><span><b>${it.inizio} - ${it.fine}</b> | ${it.programma}</span><span style="color:#9ca3af;">${it.speaker || ''}</span></div>`).join('');
+}
+
+async function loadRegiaPal() {
+  try {
+    regiaPalData = await (await fetch('/api/palinsesto')).json();
+    renderRegiaPal();
+  } catch (e) {
+    document.getElementById('regiaPalList').textContent = 'Errore lettura palinsesto';
+  }
+}
+
+document.getElementById('regiaPalDay').onchange = renderRegiaPal;
+document.getElementById('btnRefreshPal').onclick = loadRegiaPal;
+loadRegiaPal();
