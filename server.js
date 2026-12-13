@@ -134,7 +134,10 @@ app.get('/live-stream', (req, res) => {
     const mins = Math.max(1, Math.round((Date.now() - joinTime) / 60000));
     const peak = Math.max(1, peakListeners);
     if (clients.size === 0) peakListeners = 0;
-    const body = `entry.234649683=${mins}&entry.1585893179=${peak}`;
+    const ua = (req.headers['user-agent'] || '').toLowerCase();
+    const device = /mobile|android|iphone|ipad/.test(ua) ? 'Mobile' : 'PC';
+    const track = encodeURIComponent((currentTrackName || 'AutoDJ').replace(/\.(mp3|ogg|wav|m4a|flac)$/i, '').replace(/_/g, ' '));
+    const body = `entry.234649683=${mins}&entry.1585893179=${peak}&entry.813396366=${device}&entry.1085517464=${track}`;
     const r = https.request({
       hostname: 'docs.google.com',
       path: '/forms/d/e/1FAIpQLSelOjFpRzT5ttBoHTC7bDFDPOHXcELxYJl4ddtm4UWFcmFsaw/formResponse',
@@ -299,6 +302,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
