@@ -43,39 +43,55 @@ let chatHistory = [];
 try { if (fs.existsSync(chatHistPath)) chatHistory = JSON.parse(fs.readFileSync(chatHistPath, 'utf8')); } catch (e) {}
 let bgFfmpeg = null;
 let liveFfmpeg = null;
-let gocastFfmpeg = null;
+let gocastReq = null;
 let gocastActive = false;
 
 function startGocast() {
-  const url = (process.env.GOCAST_URL || '').trim();
-  if (!url) return false;
+  const rawUrl = (process.env.GOCAST_URL || '').trim().replace(/^shout:\/\//i, 'icecast://');
+  if (!rawUrl) return false;
   if (currentSource === 'idle') startAutoDjLoop();
-  if (gocastFfmpeg) { try { gocastFfmpeg.stdin.end(); gocastFfmpeg.kill('SIGKILL'); } catch (e) {} }
-  gocastFfmpeg = spawn(ffmpegPath, [
-    '-f', 'mp3', '-i', 'pipe:0',
-    '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2',
-    '-content_type', 'audio/mpeg', '-legacy_icecast', '1',
-    '-ice_name', 'Cre-Attivi On Air',
-    '-f', 'mp3', url
-  ]);
-  gocastFfmpeg.stderr.on('data', d => {
-    const msg = d.toString();
-    console.log('[GOCAST]', msg.trim());
+  if (gocastReq) { try { gocastReq.destroy(); } catch (e) {} gocastReq = null; }
+  const u = new URL(rawUrl.replace(/^icecast:\/\//i, 'http://'));
+  const auth = Buffer.from(`${decodeURIComponent(u.username || 'source')}:${decodeURIComponent(u.password)}`).toString('base64');
+  gocastActive = true;
+  const req = http.request({
+    hostname: u.hostname,
+    port: u.port || 8010,
+    path: u.pathname || '/cre-attivi-on-air',
+    method: 'SOURCE',
+    headers: {
+      'Authorization': 'Basic ' + auth,
+      'Content-Type': 'audio/mpeg',
+      'Ice-Name': 'Cre-Attivi On Air',
+      'Ice-Public': '1',
+      'Ice-Bitrate': '128'
+    }
+  }, (res) => {
+    console.log('[GOCAST] Risposta server:', res.statusCode, res.statusMessage);
+    if (res.statusCode !== 200) {
+      gocastReq = null;
+      if (gocastActive) setTimeout(startGocast, 5000);
+    }
   });
-  gocastFfmpeg.on('error', (e) => { console.error('[GOCAST ERR]', e.message); gocastFfmpeg = null; });
-  gocastFfmpeg.on('close', () => {
-    gocastFfmpeg = null;
+  req.on('error', (e) => {
+    console.error('[GOCAST ERR]', e.message);
+    gocastReq = null;
     if (gocastActive) setTimeout(startGocast, 5000);
   });
-  gocastActive = true;
+  req.on('close', () => {
+    gocastReq = null;
+    if (gocastActive) setTimeout(startGocast, 5000);
+  });
+  req.flushHeaders();
+  gocastReq = req;
   return true;
 }
 
 function stopGocast() {
   gocastActive = false;
-  if (gocastFfmpeg) {
-    try { gocastFfmpeg.stdin.end(); gocastFfmpeg.kill('SIGKILL'); } catch (e) {}
-    gocastFfmpeg = null;
+  if (gocastReq) {
+    try { gocastReq.destroy(); } catch (e) {}
+    gocastReq = null;
   }
 }
 let autodjIndex = 0;
@@ -85,8 +101,8 @@ function broadcastAudio(chunk) {
   for (const res of clients) {
     if (!res.writableEnded) res.write(chunk);
   }
-  if (gocastActive && gocastFfmpeg && gocastFfmpeg.stdin.writable) {
-    try { gocastFfmpeg.stdin.write(chunk); } catch (e) {}
+  if (gocastActive && gocastReq && !gocastReq.destroyed) {
+    try { gocastReq.write(chunk); } catch (e) {}
   }
 }
 
@@ -355,6 +371,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
