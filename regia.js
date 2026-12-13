@@ -10,7 +10,7 @@ document.getElementById('btnUnlockRegia').onclick = () => {
     alert('Password errata');
   }
 };
-let audioCtx, destNode, masterGain, micGain, musicGain, guestGain, guestAnalyser;
+let audioCtx, destNode, recDestNode, recMerger, studioOnlyGain, masterGain, micGain, musicGain, guestGain, guestAnalyser;
 let micRawNode, micEffectOut, micAnalyser, musicAnalyser, masterAnalyser;
 let mediaRecorder, ws, broadcastMode = null;
 let micActive = false, playlistFiles = [], currentTrack = 0;
@@ -25,6 +25,11 @@ async function initAudio() {
   }
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   destNode = audioCtx.createMediaStreamDestination();
+  recDestNode = audioCtx.createMediaStreamDestination();
+  recMerger = audioCtx.createChannelMerger(2);
+  recMerger.connect(recDestNode);
+  studioOnlyGain = audioCtx.createGain();
+  studioOnlyGain.connect(recMerger, 0, 1);
   masterGain = audioCtx.createGain();
   masterGain.connect(destNode);
 
@@ -38,13 +43,13 @@ async function initAudio() {
   musicGain.gain.value = parseFloat(document.getElementById('musicVol').value);
   musicSrc.connect(musicGain);
   musicGain.connect(musicAnalyser);
-  musicGain.connect(masterGain);
+  musicGain.connect(masterGain); musicGain.connect(studioOnlyGain);
   musicGain.connect(audioCtx.destination);
 
   micGain = audioCtx.createGain();
   micGain.gain.value = 0;
   micGain.connect(micAnalyser);
-  micGain.connect(masterGain);
+  micGain.connect(masterGain); micGain.connect(studioOnlyGain);
   micGain.connect(audioCtx.destination);
 
   await setupMicrophone(document.getElementById('micSelect').value);
@@ -141,7 +146,7 @@ async function startBroadcast(mode) {
   recChunks = [];
   if (mode === 'live') ws.send(JSON.stringify({ type: 'start', mode, pass: regiaPass }));
   else statusEl.textContent = 'Stato: Registrazione locale in corso...';
-  mediaRecorder = new MediaRecorder(destNode.stream, { mimeType: 'audio/webm;codecs=opus' });
+  mediaRecorder = new MediaRecorder(recDestNode.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 192000 });
   mediaRecorder.ondataavailable = e => {
     if (e.data.size > 0) {
       recChunks.push(e.data);
@@ -236,7 +241,7 @@ function setupJingle(fileId, playId, stopId) {
   document.getElementById(playId).onclick = async () => {
     if (!audio.src) return;
     await initAudio();
-    if (!connected) { const src = audioCtx.createMediaElementSource(audio); src.connect(masterGain); src.connect(audioCtx.destination); connected = true; }
+    if (!connected) { const src = audioCtx.createMediaElementSource(audio); src.connect(masterGain); src.connect(studioOnlyGain); src.connect(audioCtx.destination); connected = true; }
     audio.currentTime = 0; audio.play();
   };
   document.getElementById(stopId).onclick = () => { audio.pause(); audio.currentTime = 0; };
@@ -254,7 +259,7 @@ document.getElementById('btnSpeakAi').onclick = async () => {
   const res = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-regia-pass': regiaPass }, body: JSON.stringify({ text, voiceId: document.getElementById('aiVoice').value, apiKey: document.getElementById('elApiKey').value.trim() }) });
   if (!res.ok) return alert('Errore ElevenLabs: verifica API Key');
   aiAudio.src = URL.createObjectURL(await res.blob());
-  if (!aiConnected) { const src = audioCtx.createMediaElementSource(aiAudio); src.connect(masterGain); src.connect(audioCtx.destination); aiConnected = true; }
+  if (!aiConnected) { const src = audioCtx.createMediaElementSource(aiAudio); src.connect(masterGain); src.connect(studioOnlyGain); src.connect(audioCtx.destination); aiConnected = true; }
   aiAudio.play();
 };
 document.getElementById('btnStopAi').onclick = () => { aiAudio.pause(); aiAudio.currentTime = 0; window.speechSynthesis.cancel(); };
@@ -264,7 +269,7 @@ document.getElementById('btnCaptureGuest').onclick = async () => {
   await initAudio();
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   const src = audioCtx.createMediaStreamSource(stream);
-  guestGain = audioCtx.createGain(); guestGain.gain.value = parseFloat(document.getElementById('guestVol').value); guestAnalyser = audioCtx.createAnalyser(); src.connect(guestGain); guestGain.connect(guestAnalyser); guestGain.connect(masterGain); guestGain.connect(audioCtx.destination);
+  guestGain = audioCtx.createGain(); guestGain.gain.value = parseFloat(document.getElementById('guestVol').value); guestAnalyser = audioCtx.createAnalyser(); src.connect(guestGain); guestGain.connect(guestAnalyser); guestGain.connect(masterGain); guestGain.connect(recMerger, 0, 0); guestGain.connect(audioCtx.destination);
 };
 document.getElementById('guestVol').oninput = (e) => { if (guestGain) guestGain.gain.value = parseFloat(e.target.value); };
 
@@ -429,3 +434,12 @@ document.getElementById('btnRefreshPal').onclick = loadRegiaPal;
 loadRegiaPal();
 
 
+
+document.getElementById('btnToggleGoCast').onclick = async () => {
+  const res = await fetch('/api/toggle-gocast', { method: 'POST', headers: { 'x-regia-pass': regiaPass } });
+  const data = await res.json();
+  if (!res.ok) return alert(data.error || 'Errore attivazione GoCast');
+  const btn = document.getElementById('btnToggleGoCast');
+  btn.textContent = data.gocastActive ? 'GoCast: ON' : 'GoCast: OFF';
+  btn.className = data.gocastActive ? 'btn-green' : 'btn-gray';
+};

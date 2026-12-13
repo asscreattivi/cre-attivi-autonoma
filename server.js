@@ -43,12 +43,43 @@ let chatHistory = [];
 try { if (fs.existsSync(chatHistPath)) chatHistory = JSON.parse(fs.readFileSync(chatHistPath, 'utf8')); } catch (e) {}
 let bgFfmpeg = null;
 let liveFfmpeg = null;
+let gocastFfmpeg = null;
+let gocastActive = false;
+
+function startGocast() {
+  const url = process.env.GOCAST_URL;
+  if (!url) return false;
+  if (gocastFfmpeg) { try { gocastFfmpeg.stdin.end(); gocastFfmpeg.kill('SIGKILL'); } catch (e) {} }
+  gocastFfmpeg = spawn(ffmpegPath, [
+    '-re', '-f', 'mp3', '-i', 'pipe:0',
+    '-c:a', 'copy', '-content_type', 'audio/mpeg',
+    '-f', 'mp3', url
+  ]);
+  gocastFfmpeg.on('error', () => { gocastFfmpeg = null; });
+  gocastFfmpeg.on('close', () => {
+    gocastFfmpeg = null;
+    if (gocastActive) setTimeout(startGocast, 5000);
+  });
+  gocastActive = true;
+  return true;
+}
+
+function stopGocast() {
+  gocastActive = false;
+  if (gocastFfmpeg) {
+    try { gocastFfmpeg.stdin.end(); gocastFfmpeg.kill('SIGKILL'); } catch (e) {}
+    gocastFfmpeg = null;
+  }
+}
 let autodjIndex = 0;
 let lastTriggeredKey = '';
 
 function broadcastAudio(chunk) {
   for (const res of clients) {
     if (!res.writableEnded) res.write(chunk);
+  }
+  if (gocastActive && gocastFfmpeg && gocastFfmpeg.stdin.writable) {
+    try { gocastFfmpeg.stdin.write(chunk); } catch (e) {}
   }
 }
 
@@ -151,7 +182,7 @@ app.get('/live-stream', (req, res) => {
 });
 app.get('/api/radio-status', (req, res) => {
   res.json({
-    source: currentSource, currentTrack: currentTrackName,
+    source: currentSource, currentTrack: currentTrackName, gocastActive,
     listeners: clients.size,
     autodjFiles: fs.readdirSync(autodjDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i)),
     puntateFiles: fs.readdirSync(puntateDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i))
@@ -236,6 +267,13 @@ app.post('/api/tts', (req, res) => {
   apiReq.end();
 });
 
+app.post('/api/toggle-gocast', checkRegiaAuth, (req, res) => {
+  if (gocastActive) { stopGocast(); return res.json({ gocastActive: false }); }
+  const ok = startGocast();
+  if (!ok) return res.status(400).json({ error: 'Variabile GOCAST_URL non configurata su Render' });
+  res.json({ gocastActive: true });
+});
+
 app.post('/api/restart-autodj', checkRegiaAuth, (req, res) => { if (currentSource !== 'live') { startAutoDjLoop(); } res.json({ success: true }); });
 
 app.post('/api/convert-mp3', checkRegiaAuth, (req, res) => {
@@ -310,6 +348,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
