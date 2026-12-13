@@ -4,6 +4,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const ffmpegPath = require('ffmpeg-static');
 const WebSocket = require('ws');
 const multer = require('multer');
 
@@ -59,7 +60,7 @@ function playMp3File(filePath, modeLabel, onFinish) {
   stopBgProcess();
   const myToken = bgToken;
   currentSource = modeLabel;
-  bgFfmpeg = spawn('ffmpeg', [
+  bgFfmpeg = spawn(ffmpegPath, [
     '-re', '-i', filePath,
     '-vn', '-af', 'aresample=async=1', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2',
     '-f', 'mp3', 'pipe:1'
@@ -238,7 +239,7 @@ wss.on('connection', (ws) => {
         } else {
           ffmpegArgs.push('-f', 'mp3', recFilePath);
         }
-        liveFfmpeg = spawn('ffmpeg', ffmpegArgs);
+        liveFfmpeg = spawn(ffmpegPath, ffmpegArgs);
         liveFfmpeg.stdin.on('error', () => {});
         if (msg.mode === 'live') liveFfmpeg.stdout.on('data', (chunk) => broadcastAudio(chunk));
         liveFfmpeg.on('close', () => {
@@ -265,6 +266,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
