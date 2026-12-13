@@ -52,38 +52,32 @@ function startGocast() {
   if (currentSource === 'idle') startAutoDjLoop();
   if (gocastReq) { try { gocastReq.destroy(); } catch (e) {} gocastReq = null; }
   const u = new URL(rawUrl.replace(/^icecast:\/\//i, 'http://'));
-  const auth = Buffer.from(`${decodeURIComponent(u.username || 'source')}:${decodeURIComponent(u.password)}`).toString('base64');
+  const pass = decodeURIComponent(u.password || '');
+  const user = decodeURIComponent(u.username || 'source');
+  const mount = u.pathname || '/cre-attivi-on-air';
+  const auth = Buffer.from(`${user}:${pass}`).toString('base64');
   gocastActive = true;
-  const req = http.request({
-    hostname: u.hostname,
-    port: u.port || 8010,
-    path: u.pathname || '/cre-attivi-on-air',
-    method: 'SOURCE',
-    headers: {
-      'Authorization': 'Basic ' + auth,
-      'Content-Type': 'audio/mpeg',
-      'Ice-Name': 'Cre-Attivi On Air',
-      'Ice-Public': '1',
-      'Ice-Bitrate': '128'
-    }
-  }, (res) => {
-    console.log('[GOCAST] Risposta server:', res.statusCode, res.statusMessage);
-    if (res.statusCode !== 200) {
-      gocastReq = null;
-      if (gocastActive) setTimeout(startGocast, 5000);
+
+  const sock = require('net').connect(parseInt(u.port || '8010', 10), u.hostname, () => {
+    const hdr = `SOURCE ${mount} ICE/1.0\r\nAuthorization: Basic ${auth}\r\nContent-Type: audio/mpeg\r\nIce-Name: Cre-Attivi On Air\r\nIce-Public: 1\r\nIce-Bitrate: 128\r\n\r\n`;
+    sock.write(hdr);
+  });
+  let handshaked = false;
+  sock.once('data', (d) => {
+    const resp = d.toString();
+    console.log('[GOCAST] Handshake:', resp.trim());
+    if (/200 OK|OK2/i.test(resp)) {
+      handshaked = true;
+      gocastReq = sock;
+    } else {
+      sock.destroy();
     }
   });
-  req.on('error', (e) => {
-    console.error('[GOCAST ERR]', e.message);
+  sock.on('error', (e) => { console.error('[GOCAST ERR]', e.message); });
+  sock.on('close', () => {
     gocastReq = null;
     if (gocastActive) setTimeout(startGocast, 5000);
   });
-  req.on('close', () => {
-    gocastReq = null;
-    if (gocastActive) setTimeout(startGocast, 5000);
-  });
-  req.flushHeaders();
-  gocastReq = req;
   return true;
 }
 
@@ -371,6 +365,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
