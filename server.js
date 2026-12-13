@@ -238,6 +238,14 @@ app.post('/api/tts', (req, res) => {
 
 app.post('/api/restart-autodj', checkRegiaAuth, (req, res) => { if (currentSource !== 'live') { startAutoDjLoop(); } res.json({ success: true }); });
 
+app.post('/api/convert-mp3', checkRegiaAuth, (req, res) => {
+  res.setHeader('Content-Type', 'audio/mpeg');
+  const ff = spawn(ffmpegPath, ['-i', 'pipe:0', '-f', 'mp3', '-ab', '128k', 'pipe:1']);
+  req.pipe(ff.stdin);
+  ff.stdout.pipe(res);
+  ff.on('error', () => res.status(500).end());
+});
+
 app.post('/api/open-recordings', (req, res) => {
   if (process.platform === 'win32') spawn('explorer', [require('os').homedir() + '\\Downloads']);
   res.json({ success: true });
@@ -302,6 +310,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 

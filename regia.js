@@ -148,12 +148,18 @@ async function startBroadcast(mode) {
       if (mode === 'live' && ws && ws.readyState === 1) ws.send(e.data);
     }
   };
-  mediaRecorder.onstop = () => {
+  mediaRecorder.onstop = async () => {
     if (!recChunks.length) return;
-    const blob = new Blob(recChunks, { type: 'audio/webm' });
+    statusEl.textContent = 'Conversione registrazione in MP3...';
+    const webmBlob = new Blob(recChunks, { type: 'audio/webm' });
+    let finalBlob = webmBlob, ext = 'webm';
+    try {
+      const r = await fetch('/api/convert-mp3', { method: 'POST', headers: { 'x-regia-pass': regiaPass }, body: webmBlob });
+      if (r.ok) { finalBlob = await r.blob(); ext = 'mp3'; }
+    } catch (e) {}
     const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-    const fileName = `CreAttivi_Rec_${ts}.webm`;
-    const url = URL.createObjectURL(blob);
+    const fileName = `CreAttivi_Rec_${ts}.${ext}`;
+    const url = URL.createObjectURL(finalBlob);
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
@@ -161,7 +167,7 @@ async function startBroadcast(mode) {
     a.click();
     a.remove();
     sessionDownloads.push(fileName);
-    statusEl.textContent = `Registrazione salvata in Download: ${fileName}`;
+    statusEl.textContent = `Registrazione MP3 salvata in Download: ${fileName}`;
   };
   mediaRecorder.start(100);
   broadcastMode = mode;
@@ -421,4 +427,5 @@ async function loadRegiaPal() {
 document.getElementById('regiaPalDay').onchange = renderRegiaPal;
 document.getElementById('btnRefreshPal').onclick = loadRegiaPal;
 loadRegiaPal();
+
 
