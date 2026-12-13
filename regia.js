@@ -135,18 +135,42 @@ function updateMeters() {
   document.getElementById('vuMaster').style.width = getLevel(masterAnalyser) + '%'; if (document.getElementById('vuGuest')) document.getElementById('vuGuest').style.width = getLevel(guestAnalyser) + '%';
   requestAnimationFrame(updateMeters);
 }
+let recChunks = [], sessionDownloads = [];
 async function startBroadcast(mode) {
   await initAudio();
-  ws.send(JSON.stringify({ type: 'start', mode, pass: regiaPass }));
+  recChunks = [];
+  if (mode === 'live') ws.send(JSON.stringify({ type: 'start', mode, pass: regiaPass }));
+  else statusEl.textContent = 'Stato: Registrazione locale in corso...';
   mediaRecorder = new MediaRecorder(destNode.stream, { mimeType: 'audio/webm;codecs=opus' });
-  mediaRecorder.ondataavailable = e => { if (e.data.size > 0 && ws && ws.readyState === 1) ws.send(e.data); };
+  mediaRecorder.ondataavailable = e => {
+    if (e.data.size > 0) {
+      recChunks.push(e.data);
+      if (mode === 'live' && ws && ws.readyState === 1) ws.send(e.data);
+    }
+  };
+  mediaRecorder.onstop = () => {
+    if (!recChunks.length) return;
+    const blob = new Blob(recChunks, { type: 'audio/webm' });
+    const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+    const fileName = `CreAttivi_Rec_${ts}.webm`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    sessionDownloads.push(fileName);
+    statusEl.textContent = `Registrazione salvata in Download: ${fileName}`;
+  };
   mediaRecorder.start(100);
   broadcastMode = mode;
 }
 
 function stopBroadcast() {
+  const prevMode = broadcastMode;
   if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
-  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'stop' }));
+  if (prevMode === 'live' && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'stop' }));
   broadcastMode = null;
   document.getElementById('btnOnAir').textContent = 'VAI IN ONDA (Live + Reg.)';
   document.getElementById('btnRecOnly').textContent = 'Registra (Offline)';
@@ -162,7 +186,14 @@ document.getElementById('btnRecOnly').onclick = () => {
   else if (!broadcastMode) { document.getElementById('btnRecOnly').textContent = 'FERMA REGISTRAZIONE'; startBroadcast('record'); }
 };
 
-document.getElementById('btnOpenRec').onclick = () => fetch('/api/open-recordings', { method: 'POST' });
+document.getElementById('btnOpenRec').onclick = async () => {
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    await fetch('/api/open-recordings', { method: 'POST', headers: { 'x-regia-pass': regiaPass } });
+  } else {
+    const elenco = sessionDownloads.length ? '\n\nFile salvati in questa sessione:\n- ' + sessionDownloads.join('\n- ') : '';
+    alert('I file vengono scaricati automaticamente nella cartella "Download" del tuo PC.\nPremi CTRL + J nel browser per aprirla subito.' + elenco);
+  }
+};
 document.getElementById('btnRestartAutoDj').onclick = async () => { await fetch('/api/restart-autodj', { method: 'POST', headers: { 'x-regia-pass': regiaPass } }); refreshRadioEngine(); };
 
 document.getElementById('musicFiles').onchange = (e) => {
@@ -390,3 +421,4 @@ async function loadRegiaPal() {
 document.getElementById('regiaPalDay').onchange = renderRegiaPal;
 document.getElementById('btnRefreshPal').onclick = loadRegiaPal;
 loadRegiaPal();
+

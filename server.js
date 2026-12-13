@@ -239,7 +239,7 @@ app.post('/api/tts', (req, res) => {
 app.post('/api/restart-autodj', checkRegiaAuth, (req, res) => { if (currentSource !== 'live') { startAutoDjLoop(); } res.json({ success: true }); });
 
 app.post('/api/open-recordings', (req, res) => {
-  if (process.platform === 'win32') spawn('explorer', [recDir]);
+  if (process.platform === 'win32') spawn('explorer', [require('os').homedir() + '\\Downloads']);
   res.json({ success: true });
 });
 
@@ -302,6 +302,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
