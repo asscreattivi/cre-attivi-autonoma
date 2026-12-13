@@ -318,7 +318,8 @@ async function refreshRadioEngine() {
   try {
     const st = await (await fetch('/api/radio-status')).json();
     const labelMap = { autodj: 'AutoDJ: ' + (st.currentTrack || 'in onda'), puntata: 'Puntata: ' + (st.currentTrack || 'in onda'), live: 'DIRETTA LIVE REGIA', idle: 'In attesa (aggiungi audio)' };
-    document.getElementById('radioEngineStatus').textContent = `${labelMap[st.source] || st.source} | Ascoltatori: ${st.listeners} | Brani AutoDJ: ${st.autodjFiles.length}`;
+    if (document.getElementById('btnToggleGoCast')) { const gb = document.getElementById('btnToggleGoCast'); gb.textContent = st.gocastActive ? 'GoCast: ON' : 'GoCast: OFF'; gb.className = st.gocastActive ? 'btn-green' : 'btn-gray'; }
+  document.getElementById('radioEngineStatus').textContent = `${labelMap[st.source] || st.source} | Ascoltatori: ${st.listeners} | Brani AutoDJ: ${st.autodjFiles.length}`;
     const sel = document.getElementById('progFileSelect');
     const currentVal = sel.value;
     sel.innerHTML = '<option value="">Seleziona MP3 caricato...</option>';
@@ -443,3 +444,4 @@ document.getElementById('btnToggleGoCast').onclick = async () => {
   btn.textContent = data.gocastActive ? 'GoCast: ON' : 'GoCast: OFF';
   btn.className = data.gocastActive ? 'btn-green' : 'btn-gray';
 };
+

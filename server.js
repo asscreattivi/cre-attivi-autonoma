@@ -60,7 +60,7 @@ function startGocast() {
   ]);
   gocastFfmpeg.stderr.on('data', d => {
     const msg = d.toString();
-    if (/error|failed|401|403|404/i.test(msg)) console.error('[GOCAST]', msg.trim());
+    console.log('[GOCAST]', msg.trim());
   });
   gocastFfmpeg.on('error', (e) => { console.error('[GOCAST ERR]', e.message); gocastFfmpeg = null; });
   gocastFfmpeg.on('close', () => {
@@ -355,6 +355,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
