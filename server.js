@@ -43,41 +43,6 @@ let chatHistory = [];
 try { if (fs.existsSync(chatHistPath)) chatHistory = JSON.parse(fs.readFileSync(chatHistPath, 'utf8')); } catch (e) {}
 let bgFfmpeg = null;
 let liveFfmpeg = null;
-let gocastReq = null;
-let gocastActive = false;
-
-function startGocast() {
-  const rawUrl = (process.env.GOCAST_URL || '').trim().replace(/^shout:\/\//i, 'icecast://');
-  if (!rawUrl) return false;
-  if (currentSource === 'idle') startAutoDjLoop();
-  if (gocastReq) { try { gocastReq.destroy(); } catch (e) {} gocastReq = null; }
-  const u = new URL(rawUrl.replace(/^icecast:\/\//i, 'http://'));
-  const pass = decodeURIComponent(u.password || '');
-  const user = decodeURIComponent(u.username || 'source');
-  const mount = u.pathname || '/cre-attivi-on-air';
-  const auth = Buffer.from(`${user}:${pass}`).toString('base64');
-  const portNum = parseInt(u.port || '8010', 10);
-  gocastActive = true;
-  console.log(`[GOCAST] Connessione Icecast 2 a ${u.hostname}:${portNum}${mount}...`);
-  const sock = require('net').connect(portNum, u.hostname, () => {
-    const hdr = `SOURCE ${mount} ICE/1.0\r\nAuthorization: Basic ${auth}\r\nUser-Agent: butt 0.1.37\r\nContent-Type: audio/mpeg\r\nice-name: Cre-Attivi On Air\r\nice-public: 1\r\nice-bitrate: 128\r\n\r\n`;
-    sock.write(hdr);
-  });
-  sock.once('data', (d) => {
-    const resp = d.toString().trim();
-    console.log('[GOCAST] Risposta:', resp);
-    if (/200 OK/i.test(resp)) { gocastReq = sock; }
-    else { sock.destroy(); gocastActive = false; }
-  });
-  sock.on('error', (e) => { console.error('[GOCAST ERR]', e.message); });
-  sock.on('close', () => { gocastReq = null; if (gocastActive) setTimeout(startGocast, 8000); });
-  return true;
-}
-
-function stopGocast() {
-  gocastActive = false;
-  if (gocastReq) {
-    try { gocastReq.destroy(); } catch (e) {}
     gocastReq = null;
   }
 }
@@ -192,7 +157,7 @@ app.get('/live-stream', (req, res) => {
 });
 app.get('/api/radio-status', (req, res) => {
   res.json({
-    source: currentSource, currentTrack: currentTrackName, gocastActive,
+    source: currentSource, currentTrack: currentTrackName,
     listeners: clients.size,
     autodjFiles: fs.readdirSync(autodjDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i)),
     puntateFiles: fs.readdirSync(puntateDir).filter(f => f.match(/\.(mp3|ogg|wav|m4a|flac)$/i))
@@ -277,13 +242,6 @@ app.post('/api/tts', (req, res) => {
   apiReq.end();
 });
 
-app.post('/api/toggle-gocast', checkRegiaAuth, (req, res) => {
-  if (gocastActive) { stopGocast(); return res.json({ gocastActive: false }); }
-  const ok = startGocast();
-  if (!ok) return res.status(400).json({ error: 'Variabile GOCAST_URL non configurata su Render' });
-  res.json({ gocastActive: true });
-});
-
 app.post('/api/restart-autodj', checkRegiaAuth, (req, res) => { if (currentSource !== 'live') { startAutoDjLoop(); } res.json({ success: true }); });
 
 app.post('/api/convert-mp3', checkRegiaAuth, (req, res) => {
@@ -358,6 +316,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
