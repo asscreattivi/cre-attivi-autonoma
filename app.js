@@ -170,3 +170,14 @@ document.getElementById('btnSendChat').onclick = () => {
   document.getElementById('chatText').value = '';
 };
 
+
+setInterval(async () => {
+  try {
+    const st = await (await fetch('/api/radio-status')).json();
+    const el = document.getElementById('statusText') || document.querySelector('.player-card p');
+    if (el && st.currentTrack) {
+      const cleanName = st.currentTrack.replace(/\.(mp3|ogg|wav|m4a|flac)$/i, '').replace(/_/g, ' ');
+      el.textContent = (st.source === 'live' ? 'IN DIRETTA: ' : 'In onda: ') + cleanName;
+    }
+  } catch (e) {}
+}, 8000);
