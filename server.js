@@ -47,15 +47,22 @@ let gocastFfmpeg = null;
 let gocastActive = false;
 
 function startGocast() {
-  const url = process.env.GOCAST_URL;
+  const url = (process.env.GOCAST_URL || '').trim();
   if (!url) return false;
+  if (currentSource === 'idle') startAutoDjLoop();
   if (gocastFfmpeg) { try { gocastFfmpeg.stdin.end(); gocastFfmpeg.kill('SIGKILL'); } catch (e) {} }
   gocastFfmpeg = spawn(ffmpegPath, [
-    '-re', '-f', 'mp3', '-i', 'pipe:0',
-    '-c:a', 'copy', '-content_type', 'audio/mpeg',
+    '-f', 'mp3', '-i', 'pipe:0',
+    '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2',
+    '-content_type', 'audio/mpeg', '-legacy_icecast', '1',
+    '-ice_name', 'Cre-Attivi On Air',
     '-f', 'mp3', url
   ]);
-  gocastFfmpeg.on('error', () => { gocastFfmpeg = null; });
+  gocastFfmpeg.stderr.on('data', d => {
+    const msg = d.toString();
+    if (/error|failed|401|403|404/i.test(msg)) console.error('[GOCAST]', msg.trim());
+  });
+  gocastFfmpeg.on('error', (e) => { console.error('[GOCAST ERR]', e.message); gocastFfmpeg = null; });
   gocastFfmpeg.on('close', () => {
     gocastFfmpeg = null;
     if (gocastActive) setTimeout(startGocast, 5000);
@@ -348,6 +355,7 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
 
 
 
