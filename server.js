@@ -43,18 +43,12 @@ let chatHistory = [];
 try { if (fs.existsSync(chatHistPath)) chatHistory = JSON.parse(fs.readFileSync(chatHistPath, 'utf8')); } catch (e) {}
 let bgFfmpeg = null;
 let liveFfmpeg = null;
-    gocastReq = null;
-  }
-}
 let autodjIndex = 0;
 let lastTriggeredKey = '';
 
 function broadcastAudio(chunk) {
   for (const res of clients) {
     if (!res.writableEnded) res.write(chunk);
-  }
-  if (gocastActive && gocastReq && !gocastReq.destroyed) {
-    try { gocastReq.write(chunk); } catch (e) {}
   }
 }
 
@@ -316,6 +310,8 @@ server.listen(PORT, () => {
   console.log('====================================================');
   startAutoDjLoop();
 });
+
+
 
 
 
