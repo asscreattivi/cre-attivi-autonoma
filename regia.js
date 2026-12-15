@@ -517,6 +517,7 @@ function ensureMixVideoTrack() {
 if (document.getElementById('btnToggleRegiaCam')) {
   document.getElementById('btnToggleRegiaCam').onclick = async () => {
     if (!regiaCamStream) await startRegiaCamera();
+if (!ws || ws.readyState !== 1) connectWS();
     regiaCamEnabled = !regiaCamEnabled;
     if (regiaCamStream) regiaCamStream.getVideoTracks().forEach(t => t.enabled = regiaCamEnabled);
     const b = document.getElementById('btnToggleRegiaCam');
@@ -524,5 +525,6 @@ if (document.getElementById('btnToggleRegiaCam')) {
   };
 }
 if (document.getElementById('regiaCamSelect')) document.getElementById('regiaCamSelect').onchange = (e) => startRegiaCamera(e.target.value);
+
 
 
