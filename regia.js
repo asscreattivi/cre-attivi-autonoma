@@ -528,3 +528,134 @@ if (document.getElementById('regiaCamSelect')) document.getElementById('regiaCam
 
 
 
+
+const rtcPeers = {}, rtcNames = {};
+const rtcIceCfg = { iceServers: [{ urls: 'stun:stun.l.' + 'google.com:19302' }] };
+
+function ensureRtcSlot(slot) {
+  if (!window.rtcSlots) window.rtcSlots = {};
+  if (!window.rtcSlots[slot] && audioCtx) {
+    const gain = audioCtx.createGain();
+    const volEl = document.getElementById('rtcVol' + slot);
+    gain.gain.value = volEl ? parseFloat(volEl.value) : 1;
+    gain.connect(masterGain); gain.connect(audioCtx.destination);
+    const recDest = audioCtx.createMediaStreamDestination();
+    gain.connect(recDest);
+    if (volEl) volEl.oninput = (e) => { gain.gain.value = parseFloat(e.target.value); };
+    window.rtcSlots[slot] = { gain, recDest, source: null };
+  }
+  return window.rtcSlots ? window.rtcSlots[slot] : null;
+}
+
+function buildMixMinusStream(excludeSlot) {
+  const mmDest = audioCtx.createMediaStreamDestination();
+  if (micGain) micGain.connect(mmDest);
+  if (musicGain) musicGain.connect(mmDest);
+  if (guestGain) guestGain.connect(mmDest);
+  if (window.rtcSlots) {
+    Object.keys(window.rtcSlots).forEach(k => {
+      if (parseInt(k, 10) !== excludeSlot && window.rtcSlots[k].gain) window.rtcSlots[k].gain.connect(mmDest);
+    });
+  }
+  const outStream = new MediaStream();
+  mmDest.stream.getAudioTracks().forEach(t => outStream.addTrack(t));
+  const vTrack = ensureMixVideoTrack();
+  if (vTrack) outStream.addTrack(vTrack);
+  return outStream;
+}
+
+async function handleRtcMessage(msg) {
+  const slot = msg.slot;
+  if (!slot || slot < 1 || slot > 3) return;
+  await initAudio();
+  if (!regiaCamStream) await startRegiaCamera();
+  ensureRtcSlot(slot);
+
+  if (msg.type === 'rtc-join') {
+    rtcNames[slot] = msg.name || ('Ospite ' + slot);
+    const lbl = document.getElementById('rtcLabel' + slot);
+    if (lbl) lbl.textContent = `${rtcNames[slot]}...`;
+    if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} }
+    const pc = new RTCPeerConnection(rtcIceCfg);
+    rtcPeers[slot] = pc;
+    const mmStream = buildMixMinusStream(slot);
+    mmStream.getTracks().forEach(t => pc.addTrack(t, mmStream));
+    pc.ontrack = (ev) => {
+      const stream = ev.streams && ev.streams[0];
+      if (!stream) return;
+      const vid = document.getElementById('rtcVid' + slot);
+      if (vid) { vid.srcObject = stream; vid.muted = true; vid.play().catch(() => {}); }
+      if (stream.getAudioTracks().length && !window.rtcSlots[slot].source) {
+        const src = audioCtx.createMediaStreamSource(stream);
+        src.connect(window.rtcSlots[slot].gain);
+        window.rtcSlots[slot].source = src;
+      }
+      if (lbl) lbl.textContent = `${rtcNames[slot]} (ON)`;
+    };
+    pc.onicecandidate = (ev) => { if (ev.candidate && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-ice', from: 'regia', target: 'guest', slot, candidate: ev.candidate })); };
+    pc.onconnectionstatechange = () => { if (['disconnected','failed','closed'].includes(pc.connectionState)) { if (lbl) lbl.textContent = `Ospite ${slot}`; if (window.rtcSlots[slot]) window.rtcSlots[slot].source = null; } };
+    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+    await pc.setLocalDescription(offer);
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-offer', from: 'regia', slot, sdp: offer }));
+  } else if (msg.type === 'rtc-answer' && (!msg.target || msg.target === 'regia') && rtcPeers[slot]) {
+    await rtcPeers[slot].setRemoteDescription(new RTCSessionDescription(msg.sdp));
+  } else if (msg.type === 'rtc-ice' && msg.from === 'guest' && (!msg.target || msg.target === 'regia') && rtcPeers[slot]) {
+    try { await rtcPeers[slot].addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
+  } else if (msg.type === 'rtc-leave') {
+    if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} delete rtcPeers[slot]; }
+    if (window.rtcSlots[slot]) window.rtcSlots[slot].source = null;
+    const vid = document.getElementById('rtcVid' + slot); if (vid) vid.srcObject = null;
+    const lbl = document.getElementById('rtcLabel' + slot); if (lbl) lbl.textContent = `Ospite ${slot}`;
+  }
+}
+
+let multiRecorders = [];
+window.startMultiTrackRec = () => {
+  multiRecorders = [];
+  const tracks = [];
+  if (window.recMicDest) tracks.push({ label: '01_Regia_Mic', stream: window.recMicDest.stream });
+  if (window.recMusicDest) tracks.push({ label: '02_Musica_Jingle_AI', stream: window.recMusicDest.stream });
+  if (window.recVdoDest && guestGain) tracks.push({ label: '03_VDO_Ninja', stream: window.recVdoDest.stream });
+  if (window.rtcSlots) {
+    [1, 2, 3].forEach(slot => {
+      if (window.rtcSlots[slot] && window.rtcSlots[slot].source) {
+        const safeName = (rtcNames[slot] || ('Ospite_' + slot)).replace(/[^a-zA-Z0-9_-]/g, '_');
+        tracks.push({ label: `0${slot + 3}_${safeName}`, stream: window.rtcSlots[slot].recDest.stream });
+      }
+    });
+  }
+  tracks.forEach(tr => {
+    try {
+      const mr = new MediaRecorder(tr.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 128000 });
+      const chunks = [];
+      mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+      mr.start(250);
+      multiRecorders.push({ label: tr.label, mr, chunks });
+    } catch (e) {}
+  });
+};
+
+window.stopAndDownloadMultiTracks = () => {
+  const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+  multiRecorders.forEach((item, idx) => {
+    item.mr.onstop = async () => {
+      if (!item.chunks.length) return;
+      const webmBlob = new Blob(item.chunks, { type: 'audio/webm' });
+      let finalBlob = webmBlob, ext = 'webm';
+      try {
+        const r = await fetch('/api/convert-mp3', { method: 'POST', headers: { 'x-regia-pass': regiaPass }, body: webmBlob });
+        if (r.ok) { finalBlob = await r.blob(); ext = 'mp3'; }
+      } catch (e) {}
+      setTimeout(() => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(finalBlob);
+        a.download = `CreAttivi_${ts}_${item.label}.${ext}`;
+        document.body.appendChild(a); a.click(); a.remove();
+      }, idx * 450);
+    };
+    if (item.mr.state !== 'inactive') item.mr.stop();
+  });
+};
+
+startRegiaCamera();
+if (!ws || ws.readyState !== 1) connectWS();
