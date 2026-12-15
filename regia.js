@@ -447,6 +447,7 @@ loadRegiaPal();
 
 
 
+
 window.copyGuestLink = (slot) => {
   if (!ws || ws.readyState !== 1) connectWS();
   const link = `${location.origin}/ospite.html?slot=${slot}`;
@@ -460,179 +461,68 @@ window.copyObsLink = (slot) => {
   alert(`Link OBS Browser Source (Ospite ${slot}) copiato:\n${link}`);
 };
 
-let regiaCamTrack = null;
-async function getRegiaCamTrack() {
-  if (regiaCamTrack && regiaCamTrack.readyState === 'live') return regiaCamTrack;
+let regiaCamStream = null, regiaCamEnabled = true;
+const mixCanvas = document.createElement('canvas');
+mixCanvas.width = 640; mixCanvas.height = 360;
+const mixCtx = mixCanvas.getContext('2d');
+let mixVideoTrack = null;
+
+async function startRegiaCamera(deviceId) {
+  if (regiaCamStream) { regiaCamStream.getTracks().forEach(t => t.stop()); }
   try {
-    const camStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15, max: 20 } },
+    const constraints = {
+      video: deviceId ? { deviceId: { exact: deviceId }, width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15 } } : { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15 } },
       audio: false
-    });
-    regiaCamTrack = camStream.getVideoTracks()[0] || null;
-  } catch (e) { regiaCamTrack = null; }
-  return regiaCamTrack;
-}
-const rtcPeers = {}, rtcNames = {};
-const rtcIceCfg = { iceServers: [{ urls: 'stun:stun.l.' + 'google.com:19302' }] };
-
-function ensureRtcSlot(slot) {
-  if (!window.rtcSlots) window.rtcSlots = {};
-  if (!window.rtcSlots[slot] && audioCtx) {
-    const gain = audioCtx.createGain();
-    const volEl = document.getElementById('rtcVol' + slot);
-    gain.gain.value = volEl ? parseFloat(volEl.value) : 1;
-    gain.connect(masterGain);
-    gain.connect(audioCtx.destination);
-    const recDest = audioCtx.createMediaStreamDestination();
-    gain.connect(recDest);
-    if (volEl) volEl.oninput = (e) => { gain.gain.value = parseFloat(e.target.value); };
-    window.rtcSlots[slot] = { gain, recDest, source: null };
-  }
-  return window.rtcSlots ? window.rtcSlots[slot] : null;
+    };
+    regiaCamStream = await navigator.mediaDevices.getUserMedia(constraints);
+    const selfVid = document.getElementById('regiaSelfVid');
+    if (selfVid) { selfVid.srcObject = regiaCamStream; selfVid.play().catch(() => {}); }
+    const devs = await navigator.mediaDevices.enumerateDevices();
+    const sel = document.getElementById('regiaCamSelect');
+    if (sel && sel.options.length <= 1) {
+      devs.filter(d => d.kind === 'videoinput').forEach((d, i) => {
+        const opt = document.createElement('option');
+        opt.value = d.deviceId; opt.textContent = d.label || `Webcam ${i + 1}`;
+        sel.appendChild(opt);
+      });
+    }
+  } catch (e) { regiaCamStream = null; }
 }
 
-function buildMixMinusStream(excludeSlot) {
-  const mmDest = audioCtx.createMediaStreamDestination();
-  if (micGain) micGain.connect(mmDest);
-  if (musicGain) musicGain.connect(mmDest);
-  if (guestGain) guestGain.connect(mmDest);
-  if (window.rtcSlots) {
-    Object.keys(window.rtcSlots).forEach(k => {
-      if (parseInt(k, 10) !== excludeSlot && window.rtcSlots[k].gain) {
-        window.rtcSlots[k].gain.connect(mmDest);
+function ensureMixVideoTrack() {
+  if (!mixVideoTrack) {
+    mixVideoTrack = mixCanvas.captureStream(15).getVideoTracks()[0];
+    setInterval(() => {
+      mixCtx.fillStyle = '#111'; mixCtx.fillRect(0, 0, 640, 360);
+      const mode = (document.getElementById('guestViewMode') || {}).value || 'regia';
+      const selfVid = document.getElementById('regiaSelfVid');
+      if (mode === 'regia') {
+        if (selfVid && selfVid.readyState >= 2 && regiaCamEnabled) mixCtx.drawImage(selfVid, 0, 0, 640, 360);
+        else { mixCtx.fillStyle = '#38bdf8'; mixCtx.font = 'bold 24px sans-serif'; mixCtx.textAlign = 'center'; mixCtx.fillText('STUDIO REGIA CRE-ATTIVI', 320, 185); }
+      } else {
+        const tiles = [{ vid: selfVid, label: 'REGIA', active: regiaCamEnabled }];
+        [1, 2, 3].forEach(s => { const v = document.getElementById('rtcVid' + s); tiles.push({ vid: v, label: rtcNames[s] || `Ospite ${s}`, active: v && v.srcObject }); });
+        const coords = [[0, 0], [320, 0], [0, 180], [320, 180]];
+        tiles.forEach((t, i) => {
+          const [x, y] = coords[i];
+          if (t.vid && t.vid.readyState >= 2 && t.active) mixCtx.drawImage(t.vid, x, y, 320, 180);
+          else { mixCtx.fillStyle = '#1e1e24'; mixCtx.fillRect(x + 2, y + 2, 316, 176); mixCtx.fillStyle = '#9ca3af'; mixCtx.font = '16px sans-serif'; mixCtx.textAlign = 'center'; mixCtx.fillText(t.label, x + 160, y + 95); }
+        });
       }
-    });
+    }, 66);
   }
-  return mmDest.stream;
+  return mixVideoTrack;
 }
 
-async function handleRtcMessage(msg) {
-  const slot = msg.slot;
-  if (!slot || slot < 1 || slot > 4) return;
-  await initAudio();
-  ensureRtcSlot(slot);
-
-  if (msg.type === 'rtc-join') {
-    rtcNames[slot] = msg.name || ('Ospite ' + slot);
-    const lbl = document.getElementById('rtcLabel' + slot);
-    if (lbl) lbl.textContent = `${rtcNames[slot]}...`;
-
-    if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} }
-    const pc = new RTCPeerConnection(rtcIceCfg);
-    rtcPeers[slot] = pc;
-
-    const mmStream = buildMixMinusStream(slot);
-    const camTrk = await getRegiaCamTrack();
-    if (camTrk) mmStream.addTrack(camTrk);
-    mmStream.getTracks().forEach(t => pc.addTrack(t, mmStream));
-
-    pc.ontrack = (ev) => {
-      const stream = ev.streams && ev.streams[0];
-      if (!stream) return;
-      const vid = document.getElementById('rtcVid' + slot);
-      if (vid) { vid.srcObject = stream; vid.muted = true; vid.play().catch(() => {}); }
-      if (stream.getAudioTracks().length && !window.rtcSlots[slot].source) {
-        const src = audioCtx.createMediaStreamSource(stream);
-        src.connect(window.rtcSlots[slot].gain);
-        window.rtcSlots[slot].source = src;
-      }
-      if (lbl) lbl.textContent = `${rtcNames[slot]} (ON)`;
-    };
-
-    pc.onicecandidate = (ev) => {
-      if (ev.candidate && ws && ws.readyState === 1) {
-        ws.send(JSON.stringify({ type: 'rtc-ice', from: 'regia', target: 'guest', slot, candidate: ev.candidate }));
-      }
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        if (lbl) lbl.textContent = `Ospite ${slot}`;
-        if (window.rtcSlots[slot]) window.rtcSlots[slot].source = null;
-      }
-    };
-
-    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
-    await pc.setLocalDescription(offer);
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-offer', from: 'regia', slot, sdp: offer }));
-  } else if (msg.type === 'rtc-answer' && (!msg.target || msg.target === 'regia') && rtcPeers[slot]) {
-    await rtcPeers[slot].setRemoteDescription(new RTCSessionDescription(msg.sdp));
-  } else if (msg.type === 'rtc-ice' && msg.from === 'guest' && (!msg.target || msg.target === 'regia') && rtcPeers[slot]) {
-    try { await rtcPeers[slot].addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
-  } else if (msg.type === 'rtc-leave') {
-    if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} delete rtcPeers[slot]; }
-    if (window.rtcSlots[slot]) window.rtcSlots[slot].source = null;
-    const vid = document.getElementById('rtcVid' + slot);
-    if (vid) vid.srcObject = null;
-    const lbl = document.getElementById('rtcLabel' + slot);
-    if (lbl) lbl.textContent = `Ospite ${slot}`;
-  }
+if (document.getElementById('btnToggleRegiaCam')) {
+  document.getElementById('btnToggleRegiaCam').onclick = async () => {
+    if (!regiaCamStream) await startRegiaCamera();
+    regiaCamEnabled = !regiaCamEnabled;
+    if (regiaCamStream) regiaCamStream.getVideoTracks().forEach(t => t.enabled = regiaCamEnabled);
+    const b = document.getElementById('btnToggleRegiaCam');
+    b.textContent = regiaCamEnabled ? 'Cam: ON' : 'Cam: OFF'; b.className = regiaCamEnabled ? 'btn-green' : 'btn-red';
+  };
 }
-
-const origConnectWS = connectWS;
-connectWS = function() {
-  origConnectWS();
-  if (ws) {
-    const prevOnMsg = ws.onmessage;
-    ws.onmessage = (ev) => {
-      try {
-        const d = JSON.parse(ev.data);
-        if (d && typeof d.type === 'string' && d.type.startsWith('rtc-')) { handleRtcMessage(d); return; }
-      } catch (e) {}
-      if (prevOnMsg) prevOnMsg(ev);
-    };
-  }
-};
-
-let multiRecorders = [];
-window.startMultiTrackRec = () => {
-  multiRecorders = [];
-  const tracks = [];
-  if (window.recMicDest) tracks.push({ label: '01_Regia_Mic', stream: window.recMicDest.stream });
-  if (window.recMusicDest) tracks.push({ label: '02_Musica_Jingle_AI', stream: window.recMusicDest.stream });
-  if (window.recVdoDest && guestGain) tracks.push({ label: '03_VDO_Ninja', stream: window.recVdoDest.stream });
-  if (window.rtcSlots) {
-    Object.keys(window.rtcSlots).forEach(slot => {
-      if (window.rtcSlots[slot] && window.rtcSlots[slot].source) {
-        const safeName = (rtcNames[slot] || ('Ospite_' + slot)).replace(/[^a-zA-Z0-9_-]/g, '_');
-        tracks.push({ label: `0${parseInt(slot, 10) + 3}_${safeName}`, stream: window.rtcSlots[slot].recDest.stream });
-      }
-    });
-  }
-  tracks.forEach(tr => {
-    try {
-      const mr = new MediaRecorder(tr.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 128000 });
-      const chunks = [];
-      mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-      mr.start(250);
-      multiRecorders.push({ label: tr.label, mr, chunks });
-    } catch (e) {}
-  });
-};
-
-window.stopAndDownloadMultiTracks = () => {
-  const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-  multiRecorders.forEach((item, idx) => {
-    item.mr.onstop = async () => {
-      if (!item.chunks.length) return;
-      const webmBlob = new Blob(item.chunks, { type: 'audio/webm' });
-      let finalBlob = webmBlob, ext = 'webm';
-      try {
-        const r = await fetch('/api/convert-mp3', { method: 'POST', headers: { 'x-regia-pass': regiaPass }, body: webmBlob });
-        if (r.ok) { finalBlob = await r.blob(); ext = 'mp3'; }
-      } catch (e) {}
-      setTimeout(() => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(finalBlob);
-        a.download = `CreAttivi_${ts}_${item.label}.${ext}`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }, idx * 450);
-    };
-    if (item.mr.state !== 'inactive') item.mr.stop();
-  });
-};
-
+if (document.getElementById('regiaCamSelect')) document.getElementById('regiaCamSelect').onchange = (e) => startRegiaCamera(e.target.value);
 
 

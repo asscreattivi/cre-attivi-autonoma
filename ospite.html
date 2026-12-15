@@ -5,18 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Collegamento Ospite - Cre-Attivi On Air</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #141417; color: #f1f1f1; margin: 0; padding: 16px; display: flex; justify-content: center; }
-    .card { max-width: 440px; width: 100%; background: #1e1e24; padding: 18px; border-radius: 12px; border: 1px solid #2d2d35; }
-    h2 { margin: 0 0 12px 0; color: #38bdf8; font-size: 1.1rem; text-align: center; }
+    body { font-family: system-ui, sans-serif; background: #141417; color: #f1f1f1; margin: 0; padding: 14px; display: flex; justify-content: center; }
+    .card { max-width: 480px; width: 100%; background: #1e1e24; padding: 16px; border-radius: 12px; border: 1px solid #2d2d35; }
+    h2 { margin: 0 0 10px 0; color: #38bdf8; font-size: 1.05rem; text-align: center; }
     input, button { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 7px; border: 1px solid #3a3a44; font-size: 0.92rem; margin-bottom: 10px; }
     input { background: #121214; color: #fff; }
     button { border: none; font-weight: bold; cursor: pointer; }
     .btn-green { background: #00e676; color: #000; }
     .btn-red { background: #e63946; color: #fff; }
     .btn-gray { background: #3a3a44; color: #fff; }
-    video { width: 100%; height: 210px; background: #000; border-radius: 8px; object-fit: cover; margin-bottom: 10px; border: 1px solid #333; }
+    .stage { position: relative; width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 8px; overflow: hidden; margin-bottom: 10px; border: 1px solid #333; }
+    #regiaVideo { width: 100%; height: 100%; object-fit: contain; background: #000; }
+    #localPreview { position: absolute; right: 8px; bottom: 8px; width: 32%; aspect-ratio: 16/9; object-fit: cover; border-radius: 6px; border: 2px solid #38bdf8; background: #111; }
+    .stage-label { position: absolute; left: 8px; top: 8px; background: rgba(0,0,0,0.65); color: #38bdf8; font-size: 0.72rem; padding: 2px 7px; border-radius: 4px; }
     .row { display: flex; gap: 8px; }
-    #stato { text-align: center; font-size: 0.85rem; color: #9ca3af; margin-bottom: 10px; }
+    #stato { text-align: center; font-size: 0.84rem; color: #9ca3af; margin-bottom: 10px; }
   </style>
 </head>
 <body>
@@ -24,14 +27,17 @@
     <h2>CRE-ATTIVI ON AIR — OSPITE <span id="slotLabel">1</span></h2>
     <div id="stato">Inserisci il tuo nome e premi Collegati alla Regia</div>
     <input type="text" id="guestName" placeholder="Il tuo nome (es. Marco)">
-    <video id="localPreview" autoplay muted playsinline></video>
+    <div class="stage">
+      <span class="stage-label">STUDIO REGIA</span>
+      <video id="regiaVideo" autoplay playsinline></video>
+      <video id="localPreview" autoplay muted playsinline></video>
+    </div>
     <div class="row">
       <button id="btnToggleCam" class="btn-gray">Video: ON</button>
       <button id="btnToggleMic" class="btn-gray">Mic: ON</button>
     </div>
     <button id="btnConnect" class="btn-green">Collegati alla Regia</button>
     <button id="btnDisconnect" class="btn-red" style="display:none;">Disconnetti</button>
-    <audio id="regiaReturnAudio" autoplay playsinline></audio>
   </div>
   <script>
     const params = new URLSearchParams(location.search);
@@ -80,9 +86,9 @@
       localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
       pc.ontrack = (ev) => {
         if (peerId === 'regia' && ev.streams && ev.streams[0]) {
-          const aud = document.getElementById('regiaReturnAudio');
-          aud.srcObject = ev.streams[0];
-          aud.play().catch(() => {});
+          const rv = document.getElementById('regiaVideo');
+          rv.srcObject = ev.streams[0];
+          rv.play().catch(() => {});
         }
       };
       pc.onicecandidate = (ev) => {

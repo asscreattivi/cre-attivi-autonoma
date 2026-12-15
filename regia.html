@@ -115,8 +115,22 @@
         <div id="regiaPalList" style="max-height:110px; overflow-y:auto; font-size:0.8rem;">Caricamento palinsesto...</div>
       </div>
       <div class="box">
-        <h2>5. OSPITI IN DIRETTA (LINK REGIA + OBS + VDO.NINJA)</h2>
+        <h2 style="display:flex; justify-content:space-between; align-items:center;">
+          <span>5. STUDIO REGIA & OSPITI (MAX 3)</span>
+          <select id="guestViewMode" style="padding:2px 6px; font-size:0.74rem; width:auto;">
+            <option value="regia">Ospiti vedono: Solo Regia</option>
+            <option value="all">Ospiti vedono: Tutti insieme</option>
+          </select>
+        </h2>
         <div class="compact-grid" style="margin-bottom:8px;">
+          <div style="background:#121214; padding:6px; border-radius:6px; border:1px solid #38bdf8;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:0.74rem;">
+              <span style="color:#00e676; font-weight:bold;">STUDIO REGIA (TU)</span>
+              <button id="btnToggleRegiaCam" class="btn-green" style="padding:2px 6px; font-size:0.7rem;">Cam: ON</button>
+            </div>
+            <video id="regiaSelfVid" autoplay muted playsinline style="width:100%; height:125px; background:#000; border-radius:4px; object-fit:contain;"></video>
+            <div style="display:flex; align-items:center; gap:4px; margin-top:4px; font-size:0.72rem;"><select id="regiaCamSelect" style="width:100%; padding:2px 4px; font-size:0.72rem;"><option value="">Webcam Predefinita</option></select></div>
+          </div>
           <div style="background:#121214; padding:6px; border-radius:6px; border:1px solid #2d2d35;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:0.74rem;"><span id="rtcLabel1" style="color:#38bdf8; font-weight:bold;">Ospite 1</span><div style="display:flex; gap:3px;"><button class="btn-blue" style="padding:2px 5px; font-size:0.7rem;" onclick="copyGuestLink(1)">Ospite</button><button class="btn-gray" style="padding:2px 5px; font-size:0.7rem;" onclick="copyObsLink(1)">OBS</button></div></div>
             <video id="rtcVid1" autoplay playsinline style="width:100%; height:125px; background:#000; border-radius:4px; object-fit:contain;"></video>
@@ -131,11 +145,6 @@
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:0.74rem;"><span id="rtcLabel3" style="color:#38bdf8; font-weight:bold;">Ospite 3</span><div style="display:flex; gap:3px;"><button class="btn-blue" style="padding:2px 5px; font-size:0.7rem;" onclick="copyGuestLink(3)">Ospite</button><button class="btn-gray" style="padding:2px 5px; font-size:0.7rem;" onclick="copyObsLink(3)">OBS</button></div></div>
             <video id="rtcVid3" autoplay playsinline style="width:100%; height:125px; background:#000; border-radius:4px; object-fit:contain;"></video>
             <div style="display:flex; align-items:center; gap:4px; margin-top:4px; font-size:0.72rem;"><span>Vol</span><input type="range" id="rtcVol3" min="0" max="1.5" step="0.05" value="1" style="flex:1;"></div>
-          </div>
-          <div style="background:#121214; padding:6px; border-radius:6px; border:1px solid #2d2d35;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; font-size:0.74rem;"><span id="rtcLabel4" style="color:#38bdf8; font-weight:bold;">Ospite 4</span><div style="display:flex; gap:3px;"><button class="btn-blue" style="padding:2px 5px; font-size:0.7rem;" onclick="copyGuestLink(4)">Ospite</button><button class="btn-gray" style="padding:2px 5px; font-size:0.7rem;" onclick="copyObsLink(4)">OBS</button></div></div>
-            <video id="rtcVid4" autoplay playsinline style="width:100%; height:125px; background:#000; border-radius:4px; object-fit:contain;"></video>
-            <div style="display:flex; align-items:center; gap:4px; margin-top:4px; font-size:0.72rem;"><span>Vol</span><input type="range" id="rtcVol4" min="0" max="1.5" step="0.05" value="1" style="flex:1;"></div>
           </div>
         </div>
         <div style="border-top:1px solid #2d2d35; padding-top:7px;">
@@ -154,6 +163,7 @@
   <script src="/regia.js"></script>
 </body>
 </html>
+
 
 
 
