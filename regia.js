@@ -460,6 +460,18 @@ window.copyObsLink = (slot) => {
   alert(`Link OBS Browser Source (Ospite ${slot}) copiato:\n${link}`);
 };
 
+let regiaCamTrack = null;
+async function getRegiaCamTrack() {
+  if (regiaCamTrack && regiaCamTrack.readyState === 'live') return regiaCamTrack;
+  try {
+    const camStream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15, max: 20 } },
+      audio: false
+    });
+    regiaCamTrack = camStream.getVideoTracks()[0] || null;
+  } catch (e) { regiaCamTrack = null; }
+  return regiaCamTrack;
+}
 const rtcPeers = {}, rtcNames = {};
 const rtcIceCfg = { iceServers: [{ urls: 'stun:stun.l.' + 'google.com:19302' }] };
 
@@ -510,7 +522,9 @@ async function handleRtcMessage(msg) {
     rtcPeers[slot] = pc;
 
     const mmStream = buildMixMinusStream(slot);
-    mmStream.getAudioTracks().forEach(t => pc.addTrack(t, mmStream));
+    const camTrk = await getRegiaCamTrack();
+    if (camTrk) mmStream.addTrack(camTrk);
+    mmStream.getTracks().forEach(t => pc.addTrack(t, mmStream));
 
     pc.ontrack = (ev) => {
       const stream = ev.streams && ev.streams[0];
@@ -619,5 +633,6 @@ window.stopAndDownloadMultiTracks = () => {
     if (item.mr.state !== 'inactive') item.mr.stop();
   });
 };
+
 
 
