@@ -284,6 +284,7 @@ function connectWS() {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${location.host}`);
   ws.onmessage = (e) => {
+    try { const d = JSON.parse(e.data); if (d && typeof d.type === 'string' && d.type.startsWith('rtc-')) { handleRtcMessage(d); return; } } catch (err) {}
     try {
       const msg = JSON.parse(e.data);
       if (msg.type === 'started') statusEl.textContent = `Stato: IN ONDA (${msg.mode}) - File: ${msg.recFile}`;
@@ -447,6 +448,7 @@ loadRegiaPal();
 
 
 window.copyGuestLink = (slot) => {
+  if (!ws || ws.readyState !== 1) connectWS();
   const link = `${location.origin}/ospite.html?slot=${slot}`;
   navigator.clipboard.writeText(link);
   alert(`Link Ospite ${slot} copiato:\n${link}`);
@@ -617,3 +619,4 @@ window.stopAndDownloadMultiTracks = () => {
     if (item.mr.state !== 'inactive') item.mr.stop();
   });
 };
+
