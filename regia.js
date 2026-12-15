@@ -538,7 +538,7 @@ async function handleRtcMessage(msg) {
       }
     };
 
-    const offer = await pc.createOffer();
+    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
     await pc.setLocalDescription(offer);
     if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-offer', from: 'regia', slot, sdp: offer }));
   } else if (msg.type === 'rtc-answer' && (!msg.target || msg.target === 'regia') && rtcPeers[slot]) {
@@ -619,4 +619,5 @@ window.stopAndDownloadMultiTracks = () => {
     if (item.mr.state !== 'inactive') item.mr.stop();
   });
 };
+
 
