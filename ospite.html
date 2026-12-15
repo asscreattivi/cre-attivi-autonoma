@@ -1,0 +1,145 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Collegamento Ospite - Cre-Attivi On Air</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #141417; color: #f1f1f1; margin: 0; padding: 16px; display: flex; justify-content: center; }
+    .card { max-width: 440px; width: 100%; background: #1e1e24; padding: 18px; border-radius: 12px; border: 1px solid #2d2d35; }
+    h2 { margin: 0 0 12px 0; color: #38bdf8; font-size: 1.1rem; text-align: center; }
+    input, button { width: 100%; box-sizing: border-box; padding: 10px; border-radius: 7px; border: 1px solid #3a3a44; font-size: 0.92rem; margin-bottom: 10px; }
+    input { background: #121214; color: #fff; }
+    button { border: none; font-weight: bold; cursor: pointer; }
+    .btn-green { background: #00e676; color: #000; }
+    .btn-red { background: #e63946; color: #fff; }
+    .btn-gray { background: #3a3a44; color: #fff; }
+    video { width: 100%; height: 210px; background: #000; border-radius: 8px; object-fit: cover; margin-bottom: 10px; border: 1px solid #333; }
+    .row { display: flex; gap: 8px; }
+    #stato { text-align: center; font-size: 0.85rem; color: #9ca3af; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>CRE-ATTIVI ON AIR — OSPITE <span id="slotLabel">1</span></h2>
+    <div id="stato">Inserisci il tuo nome e premi Collegati alla Regia</div>
+    <input type="text" id="guestName" placeholder="Il tuo nome (es. Marco)">
+    <video id="localPreview" autoplay muted playsinline></video>
+    <div class="row">
+      <button id="btnToggleCam" class="btn-gray">Video: ON</button>
+      <button id="btnToggleMic" class="btn-gray">Mic: ON</button>
+    </div>
+    <button id="btnConnect" class="btn-green">Collegati alla Regia</button>
+    <button id="btnDisconnect" class="btn-red" style="display:none;">Disconnetti</button>
+    <audio id="regiaReturnAudio" autoplay playsinline></audio>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const slot = parseInt(params.get('slot') || '1', 10);
+    document.getElementById('slotLabel').textContent = slot;
+    let localStream = null, ws = null, camOn = true, micOn = true;
+    const peers = {};
+    const stato = document.getElementById('stato');
+    const iceCfg = { iceServers: [{ urls: 'stun:stun.l.' + 'google.com:19302' }] };
+
+    async function startPreview() {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15, max: 20 } }
+        });
+      } catch (e) {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        camOn = false;
+        document.getElementById('btnToggleCam').textContent = 'Video: N/D';
+      }
+      document.getElementById('localPreview').srcObject = localStream;
+    }
+    startPreview();
+
+    document.getElementById('btnToggleCam').onclick = () => {
+      if (!localStream || !localStream.getVideoTracks().length) return;
+      camOn = !camOn;
+      localStream.getVideoTracks().forEach(t => t.enabled = camOn);
+      document.getElementById('btnToggleCam').textContent = camOn ? 'Video: ON' : 'Video: OFF';
+    };
+
+    document.getElementById('btnToggleMic').onclick = () => {
+      if (!localStream) return;
+      micOn = !micOn;
+      localStream.getAudioTracks().forEach(t => t.enabled = micOn);
+      const btn = document.getElementById('btnToggleMic');
+      btn.textContent = micOn ? 'Mic: ON' : 'Mic: MUTO';
+      btn.className = micOn ? 'btn-gray' : 'btn-red';
+    };
+
+    async function createPeer(peerId) {
+      if (peers[peerId]) { try { peers[peerId].close(); } catch (e) {} }
+      const pc = new RTCPeerConnection(iceCfg);
+      peers[peerId] = pc;
+      localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+      pc.ontrack = (ev) => {
+        if (peerId === 'regia' && ev.streams && ev.streams[0]) {
+          const aud = document.getElementById('regiaReturnAudio');
+          aud.srcObject = ev.streams[0];
+          aud.play().catch(() => {});
+        }
+      };
+      pc.onicecandidate = (ev) => {
+        if (ev.candidate && ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'rtc-ice', from: 'guest', target: peerId, slot, candidate: ev.candidate }));
+        }
+      };
+      if (peerId === 'regia') {
+        pc.onconnectionstatechange = () => {
+          if (pc.connectionState === 'connected') stato.textContent = 'IN DIRETTA CON LA REGIA';
+          if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') stato.textContent = 'Connessione interrotta...';
+        };
+      }
+      return pc;
+    }
+
+    document.getElementById('btnConnect').onclick = async () => {
+      if (!localStream) await startPreview();
+      const name = (document.getElementById('guestName').value.trim() || ('Ospite ' + slot));
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${location.host}`);
+      ws.onopen = () => {
+        stato.textContent = 'In attesa della Regia...';
+        ws.send(JSON.stringify({ type: 'rtc-join', slot, name }));
+        document.getElementById('btnConnect').style.display = 'none';
+        document.getElementById('btnDisconnect').style.display = 'block';
+      };
+      ws.onmessage = async (ev) => {
+        let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        if (msg.slot !== slot) return;
+        const peerId = msg.from || 'regia';
+        if (msg.type === 'rtc-offer') {
+          const pc = await createPeer(peerId);
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          const ans = await pc.createAnswer();
+          await pc.setLocalDescription(ans);
+          ws.send(JSON.stringify({ type: 'rtc-answer', target: peerId, slot, name, sdp: ans }));
+        } else if (msg.type === 'rtc-ice' && msg.target === 'guest' && peers[peerId]) {
+          try { await peers[peerId].addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
+        } else if (msg.type === 'rtc-obs-ping') {
+          ws.send(JSON.stringify({ type: 'rtc-join-obs', slot, name }));
+        }
+      };
+      ws.onclose = () => {
+        stato.textContent = 'Scollegato';
+        document.getElementById('btnConnect').style.display = 'block';
+        document.getElementById('btnDisconnect').style.display = 'none';
+      };
+    };
+
+    document.getElementById('btnDisconnect').onclick = () => {
+      if (ws) { try { ws.send(JSON.stringify({ type: 'rtc-leave', slot })); ws.close(); } catch (e) {} }
+      Object.values(peers).forEach(p => { try { p.close(); } catch (e) {} });
+      stato.textContent = 'Disconnesso';
+      document.getElementById('btnConnect').style.display = 'block';
+      document.getElementById('btnDisconnect').style.display = 'none';
+    };
+  </script>
+</body>
+</html>

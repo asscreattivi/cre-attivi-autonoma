@@ -33,6 +33,8 @@ if (!fs.existsSync(progPath)) fs.writeFileSync(progPath, JSON.stringify([], null
 
 const uploadPuntata = multer({ dest: puntateDir });
 app.get('/', (req, res) => res.sendFile(path.join(__dirname, 'app.html')));
+app.get(['/ospite', '/ospite.html'], (req, res) => res.sendFile(path.join(__dirname, 'ospite.html')));
+app.get(['/view', '/view.html'], (req, res) => res.sendFile(path.join(__dirname, 'view.html')));
 
 let clients = new Set();
 let currentSource = 'idle';
@@ -269,6 +271,12 @@ wss.on('connection', (ws) => {
         wss.clients.forEach(c => { if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(entry)); });
         return;
       }
+      if (msg && typeof msg.type === 'string' && msg.type.startsWith('rtc-')) {
+        wss.clients.forEach(c => {
+          if (c !== ws && c.readyState === WebSocket.OPEN) c.send(JSON.stringify(msg));
+        });
+        return;
+      }
       if (msg.type === 'start') { if (msg.pass !== REGIA_PASSWORD) { ws.send(JSON.stringify({ type: 'auth_error' })); return; }
         if (liveFfmpeg) { try { liveFfmpeg.stdin.end(); } catch (e) {} liveFfmpeg = null; }
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -362,3 +370,4 @@ try {
   bReq.write(bootBody);
   bReq.end();
 } catch (e) {}
+
