@@ -1,6 +1,6 @@
-﻿let regiaPass = sessionStorage.getItem('regiaPass') || '';
-if (regiaPass === 'regia') document.getElementById('regiaLock').style.display = 'none';
-  connectWS();
+﻿let ws = null;
+let regiaPass = sessionStorage.getItem('regiaPass') || '';
+if (regiaPass === 'regia') { document.getElementById('regiaLock').style.display = 'none'; connectWS(); }
 document.getElementById('btnUnlockRegia').onclick = () => {
   const val = document.getElementById('regiaPassInput').value;
   if (val === 'regia') {
@@ -14,7 +14,7 @@ document.getElementById('btnUnlockRegia').onclick = () => {
 };
 let audioCtx, destNode, recDestNode, recMerger, studioOnlyGain, masterGain, micGain, musicGain, guestGain, guestAnalyser;
 let micRawNode, micEffectOut, micAnalyser, musicAnalyser, masterAnalyser;
-let mediaRecorder, ws, broadcastMode = null;
+let mediaRecorder, broadcastMode = null;
 let micActive = false, playlistFiles = [], currentTrack = 0;
 
 const musicPlayer = document.getElementById('musicPlayer');
@@ -704,4 +704,5 @@ handleRtcMessage = async function(msg) {
 
 
 startRegiaCamera();
+
 
