@@ -570,8 +570,8 @@ function buildMixMinusStream(excludeSlot) {
 async function handleRtcMessage(msg) {
   const slot = msg.slot;
   if (!slot || slot < 1 || slot > 3) return;
-  await initAudio();
-  if (!regiaCamStream) await startRegiaCamera();
+  try { initAudio(); } catch (e) {}
+  if (!regiaCamStream) { try { await startRegiaCamera(); } catch (e) {} }
   ensureRtcSlot(slot);
 
   if (msg.type === 'rtc-join') {
@@ -588,10 +588,17 @@ async function handleRtcMessage(msg) {
       if (!stream) return;
       const vid = document.getElementById('rtcVid' + slot);
       if (vid) { vid.srcObject = stream; vid.muted = true; vid.play().catch(() => {}); }
-      if (stream.getAudioTracks().length && !window.rtcSlots[slot].source) {
-        const src = audioCtx.createMediaStreamSource(stream);
-        src.connect(window.rtcSlots[slot].gain);
-        window.rtcSlots[slot].source = src;
+      if (stream.getAudioTracks().length) {
+        const attachGuestAudio = () => {
+          if (!audioCtx) return setTimeout(attachGuestAudio, 300);
+          ensureRtcSlot(slot);
+          if (window.rtcSlots[slot] && !window.rtcSlots[slot].source) {
+            const src = audioCtx.createMediaStreamSource(stream);
+            src.connect(window.rtcSlots[slot].gain);
+            window.rtcSlots[slot].source = src;
+          }
+        };
+        attachGuestAudio();
       }
       if (lbl) lbl.textContent = `${rtcNames[slot]} (ON)`;
     };
@@ -704,5 +711,6 @@ handleRtcMessage = async function(msg) {
 
 
 startRegiaCamera();
+
 
 
