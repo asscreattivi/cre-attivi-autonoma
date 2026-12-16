@@ -204,7 +204,7 @@ document.getElementById('btnRecOnly').onclick = () => {
   else if (!broadcastMode) { document.getElementById('btnRecOnly').textContent = 'FERMA REGISTRAZIONE'; startBroadcast('record'); }
 };
 
-document.getElementById('btnOpenRec').onclick = async () => {
+if (document.getElementById('btnOpenRec')) document.getElementById('btnOpenRec').onclick = async () => {
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
     await fetch('/api/open-recordings', { method: 'POST', headers: { 'x-regia-pass': regiaPass } });
   } else {
@@ -722,3 +722,4 @@ if (typeof refreshRadioEngine === 'function') { refreshRadioEngine(); setInterva
 if (typeof loadProg === 'function') loadProg();
 if (typeof loadRegiaPal === 'function') loadRegiaPal();
 if (typeof startRegiaCamera === 'function') startRegiaCamera();
+
