@@ -284,7 +284,19 @@ wss.on('connection', (ws) => {
         const entry = { type: 'chat', author: msg.author, text: msg.text, isStudio: !!msg.isStudio, ts: Date.now() };
         const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
         chatHistory = chatHistory.filter(m => m.ts > cutoff).slice(-29);
-        chatHistory.push(entry);
+chatHistory.push(entry);
+        try {
+          const cBody = `entry.1410002556=${encodeURIComponent(entry.author)}&entry.1297438538=${encodeURIComponent(entry.text)}&entry.585197920=${entry.isStudio ? 'Studio' : 'Ascoltatore'}`;
+          const cReq = https.request({
+            hostname: 'docs.' + String.fromCharCode(103) + 'oogle.com',
+            path: '/forms/d/e/1FAIpQLSc6DAVDyguBtu_rCg69wrvv1cSn72XKsDRmG6cUWdREIqcuOA' + '/formResponse',
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(cBody) }
+          }, () => {});
+          cReq.on('error', () => {});
+          cReq.write(cBody);
+          cReq.end();
+        } catch (e) {}
         try { fs.writeFileSync(chatHistPath, JSON.stringify(chatHistory)); } catch (e) {}
         wss.clients.forEach(c => { if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(entry)); });
         return;
@@ -391,3 +403,35 @@ try {
 
 
 
+
+
+function loadChatFromGoogleSheet() {
+  if (typeof GOOGLE_SHEET_CSV === 'undefined' || !GOOGLE_SHEET_CSV) return;
+  const chatSheetUrl = GOOGLE_SHEET_CSV.replace(/sheet=[^&]+/i, 'sheet=Chat');
+  const fetchChatCsv = (url) => {
+    https.get(url, (resp) => {
+      if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) return fetchChatCsv(resp.headers.location);
+      if (resp.statusCode !== 200) return;
+      let csv = '';
+      resp.on('data', chunk => csv += chunk);
+      resp.on('end', () => {
+        const loaded = [];
+        csv.split(/\r?\n/).slice(1).forEach(line => {
+          if (!line.trim()) return;
+          const cols = parseCsvLine(line);
+          const author = (cols[1] || '').trim();
+          const text = (cols[2] || '').trim();
+          const isStudio = /studio/i.test(cols[3] || '');
+          if (author && text) loaded.push({ type: 'chat', author, text, isStudio, ts: Date.now() });
+        });
+        if (loaded.length > 0) {
+          chatHistory = loaded.slice(-50);
+          try { fs.writeFileSync(chatHistPath, JSON.stringify(chatHistory)); } catch (e) {}
+          console.log('[CHAT SYNC] Ripristinati', chatHistory.length, 'messaggi dalla scheda Chat');
+        }
+      });
+    }).on('error', () => {});
+  };
+  fetchChatCsv(chatSheetUrl);
+}
+loadChatFromGoogleSheet();
