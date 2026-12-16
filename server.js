@@ -68,7 +68,7 @@ function playMp3File(filePath, modeLabel, onFinish) {
   const myToken = bgToken;
   currentSource = modeLabel;
   currentTrackName = path.basename(filePath);
-  bgFfmpeg = spawn(ffmpegPath, [
+  bgFfmpeg = spawn(ffmpegPath, ['-threads', '1',
     '-re', '-i', filePath,
     '-vn', '-af', 'aresample=async=1', '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2',
     '-f', 'mp3', 'pipe:1'
@@ -194,7 +194,7 @@ function parseCsvLine(line) {
   return res;
 }
 
-app.get('/api/palinsesto', (req, res) => {
+function syncPalAndProgFromSheet(cb) {
   const fetchCsv = (url) => {
     https.get(url, (resp) => {
       if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) return fetchCsv(resp.headers.location);
@@ -202,21 +202,39 @@ app.get('/api/palinsesto', (req, res) => {
       resp.on('data', chunk => csv += chunk);
       resp.on('end', () => {
         const result = { lunedi: [], martedi: [], mercoledi: [], giovedi: [], venerdi: [], sabato: [], domenica: [] };
+        const progList = [];
         csv.split(/\r?\n/).slice(1).forEach(line => {
           if (!line.trim()) return;
-          const [giornoRaw, inizio, fine, programma, speaker] = parseCsvLine(line);
+          const [giornoRaw, inizio, fine, programma, speaker, fileRaw] = parseCsvLine(line);
           const giorno = (giornoRaw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-          if (result[giorno]) result[giorno].push({ inizio: inizio || '', fine: fine || '', programma: programma || '', speaker: speaker || '' });
+          if (result[giorno]) {
+            result[giorno].push({ inizio: inizio || '', fine: fine || '', programma: programma || '', speaker: speaker || '' });
+            const fClean = (fileRaw || '').trim();
+            const tClean = (inizio || '').trim().slice(0, 5);
+            if (fClean && tClean) {
+              const fPath = fClean.startsWith('puntate/') ? fClean : ('puntate/' + fClean);
+              progList.push({ day: giorno, time: tClean, file: fPath, title: (programma || fClean.replace(/\.mp3$/i, '')).trim() });
+            }
+          }
         });
-        res.json(result);
+        fs.writeFileSync(progPath, JSON.stringify(progList, null, 2));
+        if (cb) cb(null, result);
       });
-    }).on('error', () => {
-      try { res.json(JSON.parse(fs.readFileSync(palinsestoPath, 'utf8'))); }
-      catch (e) { res.status(500).json({ error: 'Errore lettura palinsesto' }); }
-    });
+    }).on('error', (err) => { if (cb) cb(err); });
   };
   fetchCsv(GOOGLE_SHEET_CSV);
+}
+
+app.get('/api/palinsesto', (req, res) => {
+  syncPalAndProgFromSheet((err, result) => {
+    if (!err && result) return res.json(result);
+    try { res.json(JSON.parse(fs.readFileSync(palinsestoPath, 'utf8'))); }
+    catch (e) { res.status(500).json({ error: 'Errore lettura palinsesto' }); }
+  });
 });
+
+syncPalAndProgFromSheet();
+setInterval(() => syncPalAndProgFromSheet(), 60000);
 
 app.post('/api/tts', (req, res) => {
   const text = req.body.text, voiceId = req.body.voiceId, apiKey = req.body.apiKey || process.env.ELEVENLABS_API_KEY;
@@ -242,7 +260,7 @@ app.post('/api/restart-autodj', checkRegiaAuth, (req, res) => { if (currentSourc
 
 app.post('/api/convert-mp3', checkRegiaAuth, (req, res) => {
   res.setHeader('Content-Type', 'audio/mpeg');
-  const ff = spawn(ffmpegPath, ['-i', 'pipe:0', '-f', 'mp3', '-ab', '128k', 'pipe:1']);
+  const ff = spawn(ffmpegPath, ['-threads', '1','-i', 'pipe:0', '-f', 'mp3', '-ab', '128k', 'pipe:1']);
   req.pipe(ff.stdin);
   ff.stdout.pipe(res);
   ff.on('error', () => res.status(500).end());
@@ -370,4 +388,6 @@ try {
   bReq.write(bootBody);
   bReq.end();
 } catch (e) {}
+
+
 
