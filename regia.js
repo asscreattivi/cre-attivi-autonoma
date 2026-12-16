@@ -278,7 +278,7 @@ document.getElementById('btnCaptureGuest').onclick = async () => {
   await initAudio();
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   const src = audioCtx.createMediaStreamSource(stream);
-  guestGain = audioCtx.createGain(); guestGain.gain.value = parseFloat(document.getElementById('guestVol').value); guestAnalyser = audioCtx.createAnalyser(); src.connect(guestGain); guestGain.connect(guestAnalyser); guestGain.connect(masterGain); guestGain.connect(recMerger, 0, 0); if (window.recVdoDest) guestGain.connect(window.recVdoDest); guestGain.connect(audioCtx.destination);
+  guestGain = audioCtx.createGain(); guestGain.gain.value = parseFloat(document.getElementById('guestVol').value); guestAnalyser = audioCtx.createAnalyser(); src.connect(guestGain); guestGain.connect(guestAnalyser); guestGain.connect(masterGain); window.allGuestsBus = audioCtx.createGain(); window.allGuestsBus.connect(recMerger, 0, 0); guestGain.connect(window.allGuestsBus); if (window.recVdoDest) guestGain.connect(window.recVdoDest); guestGain.connect(audioCtx.destination);
 };
 document.getElementById('guestVol').oninput = (e) => { if (guestGain) guestGain.gain.value = parseFloat(e.target.value); };
 
@@ -543,7 +543,7 @@ function ensureRtcSlot(slot) {
     gain.gain.value = volEl ? parseFloat(volEl.value) : 1;
     gain.connect(masterGain); gain.connect(audioCtx.destination);
     const recDest = audioCtx.createMediaStreamDestination();
-    gain.connect(recDest);
+    if (window.allGuestsBus) gain.connect(window.allGuestsBus);
     if (volEl) volEl.oninput = (e) => { gain.gain.value = parseFloat(e.target.value); };
     window.rtcSlots[slot] = { gain, recDest, source: null };
   }
@@ -612,59 +612,64 @@ async function handleRtcMessage(msg) {
   }
 }
 
-let multiRecorders = [];
-window.startMultiTrackRec = () => {
-  multiRecorders = [];
-  const tracks = [];
-  if (window.recMicDest) tracks.push({ label: '01_Regia_Mic', stream: window.recMicDest.stream });
-  if (window.recMusicDest) tracks.push({ label: '02_Musica_Jingle_AI', stream: window.recMusicDest.stream });
-  if (window.recVdoDest && guestGain) tracks.push({ label: '03_VDO_Ninja', stream: window.recVdoDest.stream });
-  if (window.rtcSlots) {
-    [1, 2, 3].forEach(slot => {
-      if (window.rtcSlots[slot] && window.rtcSlots[slot].source) {
-        const safeName = (rtcNames[slot] || ('Ospite_' + slot)).replace(/[^a-zA-Z0-9_-]/g, '_');
-        tracks.push({ label: `0${slot + 3}_${safeName}`, stream: window.rtcSlots[slot].recDest.stream });
-      }
-    });
+
+function encodeWavMono(samples, sampleRate) {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
+  writeStr(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); writeStr(8, 'WAVE');
+  writeStr(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  writeStr(36, 'data'); view.setUint32(40, samples.length * 2, true);
+  let offset = 44;
+  for (let i = 0; i < samples.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
   }
-  tracks.forEach(tr => {
-    try {
-      const mr = new MediaRecorder(tr.stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 128000 });
-      const chunks = [];
-      mr.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-      mr.start(250);
-      multiRecorders.push({ label: tr.label, mr, chunks });
-    } catch (e) {}
-  });
+  return new Blob([view], { type: 'audio/wav' });
+}
+
+let wavProcessor = null, wavRegiaChunks = [], wavOspitiChunks = [], wavActive = false;
+window.startMultiTrackRec = () => {
+  if (!audioCtx || !studioOnlyGain) return;
+  wavRegiaChunks = []; wavOspitiChunks = []; wavActive = true;
+  const merger = audioCtx.createChannelMerger(2);
+  studioOnlyGain.connect(merger, 0, 0);
+  if (window.allGuestsBus) window.allGuestsBus.connect(merger, 0, 1);
+  wavProcessor = audioCtx.createScriptProcessor(4096, 2, 2);
+  wavProcessor.onaudioprocess = (e) => {
+    if (!wavActive) return;
+    wavRegiaChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    wavOspitiChunks.push(new Float32Array(e.inputBuffer.getChannelData(1)));
+  };
+  merger.connect(wavProcessor);
+  wavProcessor.connect(audioCtx.destination);
 };
 
 window.stopAndDownloadMultiTracks = () => {
+  if (!wavActive) return;
+  wavActive = false;
+  if (wavProcessor) { try { wavProcessor.disconnect(); } catch (e) {} wavProcessor = null; }
+  const mergeFloat = (list) => {
+    const len = list.reduce((acc, a) => acc + a.length, 0);
+    const out = new Float32Array(len);
+    let pos = 0; list.forEach(a => { out.set(a, pos); pos += a.length; });
+    return out;
+  };
+  const sr = audioCtx ? audioCtx.sampleRate : 44100;
   const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-  multiRecorders.forEach((item, idx) => {
-    item.mr.onstop = async () => {
-      if (!item.chunks.length) return;
-      const webmBlob = new Blob(item.chunks, { type: 'audio/webm' });
-      let finalBlob = webmBlob, ext = 'webm';
-      try {
-        const r = await fetch('/api/convert-mp3', { method: 'POST', headers: { 'x-regia-pass': regiaPass }, body: webmBlob });
-        if (r.ok) { finalBlob = await r.blob(); ext = 'mp3'; }
-      } catch (e) {}
-      setTimeout(() => {
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(finalBlob);
-        a.download = `CreAttivi_${ts}_${item.label}.${ext}`;
-        document.body.appendChild(a); a.click(); a.remove();
-      }, idx * 450);
-    };
-    if (item.mr.state !== 'inactive') item.mr.stop();
-  });
+  const regiaBlob = encodeWavMono(mergeFloat(wavRegiaChunks), sr);
+  const ospitiBlob = encodeWavMono(mergeFloat(wavOspitiChunks), sr);
+
+  const dl = (blob, name, delay) => setTimeout(() => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }, delay);
+
+  dl(regiaBlob, `CreAttivi_${ts}_01_Regia.wav`, 100);
+  dl(ospitiBlob, `CreAttivi_${ts}_02_Ospiti.wav`, 700);
 };
-
-startRegiaCamera();
-
-
-
-
 
 let obsRegiaPeer = null;
 async function handleObsRegiaPing() {
@@ -673,23 +678,14 @@ async function handleObsRegiaPing() {
   if (obsRegiaPeer) { try { obsRegiaPeer.close(); } catch (e) {} }
   const pc = new RTCPeerConnection(rtcIceCfg);
   obsRegiaPeer = pc;
-
   const studioDest = audioCtx.createMediaStreamDestination();
   if (micGain) micGain.connect(studioDest);
   if (musicGain) musicGain.connect(studioDest);
-
   const outStream = new MediaStream();
   studioDest.stream.getAudioTracks().forEach(t => outStream.addTrack(t));
-  if (regiaCamStream && regiaCamStream.getVideoTracks().length) {
-    outStream.addTrack(regiaCamStream.getVideoTracks()[0]);
-  }
+  if (regiaCamStream && regiaCamStream.getVideoTracks().length) outStream.addTrack(regiaCamStream.getVideoTracks()[0]);
   outStream.getTracks().forEach(t => pc.addTrack(t, outStream));
-
-  pc.onicecandidate = (ev) => {
-    if (ev.candidate && ws && ws.readyState === 1) {
-      ws.send(JSON.stringify({ type: 'rtc-ice', from: 'regia', target: 'obs0', slot: 0, candidate: ev.candidate }));
-    }
-  };
+  pc.onicecandidate = (ev) => { if (ev.candidate && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-ice', from: 'regia', target: 'obs0', slot: 0, candidate: ev.candidate })); };
   const offer = await pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false });
   await pc.setLocalDescription(offer);
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-offer', from: 'regia', slot: 0, sdp: offer }));
@@ -700,13 +696,12 @@ handleRtcMessage = async function(msg) {
   if (msg.slot === 0) {
     if (msg.type === 'rtc-obs-ping') return handleObsRegiaPing();
     if (msg.type === 'rtc-answer' && obsRegiaPeer) return obsRegiaPeer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
-    if (msg.type === 'rtc-ice' && obsRegiaPeer && msg.candidate) {
-      try { await obsRegiaPeer.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
-    }
+    if (msg.type === 'rtc-ice' && obsRegiaPeer && msg.candidate) { try { await obsRegiaPeer.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {} }
     return;
   }
   return origHandleRtc(msg);
 };
 
 
+startRegiaCamera();
 
