@@ -569,117 +569,103 @@ function buildMixMinusStream(excludeSlot) {
   return outStream;
 }
 
-async function handleRtcMessage(msg) {
-  const slot = msg.slot;
-  if (!slot || slot < 1 || slot > 3) return;
+const pendingGuests = {};
+
+window.acceptGuest = async (slot) => {
+  const req = pendingGuests[slot];
+  if (!req) return;
+  delete pendingGuests[slot];
+
   try { initAudio(); } catch (e) {}
   if (!regiaCamStream) { try { await startRegiaCamera(); } catch (e) {} }
   ensureRtcSlot(slot);
 
-  if (msg.type === 'rtc-join') {
-    rtcNames[slot] = msg.name || ('Ospite ' + slot);
-    const lbl = document.getElementById('rtcLabel' + slot);
-    if (lbl) lbl.textContent = `${rtcNames[slot]}...`;
-    if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} }
-    const pc = new RTCPeerConnection(rtcIceCfg);
-    rtcPeers[slot] = pc;
-    const mmStream = buildMixMinusStream(slot);
-    mmStream.getTracks().forEach(t => pc.addTrack(t, mmStream));
-    pc.ontrack = (ev) => {
-      const stream = ev.streams && ev.streams[0];
-      if (!stream) return;
+  rtcNames[slot] = req.name || ('Ospite ' + slot);
+  const lbl = document.getElementById('rtcLabel' + slot);
+  if (lbl) lbl.innerHTML = `${rtcNames[slot]} <button class="btn-red" style="padding:1px 5px; font-size:0.68rem;" onclick="kickGuest(${slot})">Chiudi</button>`;
+
+  if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} }
+  const pc = new RTCPeerConnection(rtcIceCfg);
+  rtcPeers[slot] = pc;
+
+  const mmStream = buildMixMinusStream(slot);
+  mmStream.getTracks().forEach(t => pc.addTrack(t, mmStream));
+
+  const remoteVidStream = new MediaStream();
+  const remoteAudStream = new MediaStream();
+
+  pc.ontrack = (ev) => {
+    if (ev.track.kind === 'video') {
+      remoteVidStream.addTrack(ev.track);
       const vid = document.getElementById('rtcVid' + slot);
-      if (vid) { vid.srcObject = stream; vid.muted = true; vid.play().catch(() => {}); }
-      if (stream.getAudioTracks().length) {
-        const attachGuestAudio = () => {
-          if (!audioCtx) return setTimeout(attachGuestAudio, 300);
-          ensureRtcSlot(slot);
-          if (window.rtcSlots[slot] && !window.rtcSlots[slot].source) {
-            const src = audioCtx.createMediaStreamSource(stream);
-            src.connect(window.rtcSlots[slot].gain);
-            window.rtcSlots[slot].source = src;
-          }
-        };
-        attachGuestAudio();
+      if (vid) {
+        vid.srcObject = remoteVidStream;
+        vid.muted = true;
+        vid.play().catch(() => {});
       }
-      if (lbl) lbl.textContent = `${rtcNames[slot]} (ON)`;
-    };
-    pc.onicecandidate = (ev) => { if (ev.candidate && ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-ice', from: 'regia', target: 'guest', slot, candidate: ev.candidate })); };
-    pc.onconnectionstatechange = () => { if (['disconnected','failed','closed'].includes(pc.connectionState)) { if (lbl) lbl.textContent = `Ospite ${slot}`; if (window.rtcSlots[slot]) window.rtcSlots[slot].source = null; } };
-    const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
-    await pc.setLocalDescription(offer);
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-offer', from: 'regia', slot, sdp: offer }));
+    } else if (ev.track.kind === 'audio') {
+      remoteAudStream.addTrack(ev.track);
+      const attachGuestAudio = () => {
+        if (!audioCtx) return setTimeout(attachGuestAudio, 300);
+        ensureRtcSlot(slot);
+        if (window.rtcSlots[slot] && !window.rtcSlots[slot].source) {
+          const src = audioCtx.createMediaStreamSource(remoteAudStream);
+          src.connect(window.rtcSlots[slot].gain);
+          window.rtcSlots[slot].source = src;
+        }
+      };
+      attachGuestAudio();
+    }
+  };
+
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate && ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'rtc-ice', from: 'regia', target: 'guest', slot, candidate: ev.candidate }));
+    }
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) {
+      window.kickGuest(slot, true);
+    }
+  };
+
+  const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+  await pc.setLocalDescription(offer);
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-offer', from: 'regia', slot, sdp: offer }));
+};
+
+window.kickGuest = (slot, silent) => {
+  delete pendingGuests[slot];
+  if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} delete rtcPeers[slot]; }
+  if (window.rtcSlots && window.rtcSlots[slot]) window.rtcSlots[slot].source = null;
+  const vid = document.getElementById('rtcVid' + slot);
+  if (vid) vid.srcObject = null;
+  const lbl = document.getElementById('rtcLabel' + slot);
+  if (lbl) lbl.textContent = `Ospite ${slot}`;
+  if (!silent && ws && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: 'rtc-leave', slot }));
+  }
+};
+
+async function handleRtcMessage(msg) {
+  const slot = msg.slot;
+  if (!slot || slot < 1 || slot > 3) return;
+
+  if (msg.type === 'rtc-join') {
+    pendingGuests[slot] = { name: msg.name || ('Ospite ' + slot) };
+    const lbl = document.getElementById('rtcLabel' + slot);
+    if (lbl) {
+      lbl.innerHTML = `<span style="color:#ffea00;">${pendingGuests[slot].name}</span> <button class="btn-green" style="padding:1px 6px; font-size:0.68rem;" onclick="acceptGuest(${slot})">Accetta</button>`;
+    }
   } else if (msg.type === 'rtc-answer' && (!msg.target || msg.target === 'regia') && rtcPeers[slot]) {
     await rtcPeers[slot].setRemoteDescription(new RTCSessionDescription(msg.sdp));
   } else if (msg.type === 'rtc-ice' && msg.from === 'guest' && (!msg.target || msg.target === 'regia') && rtcPeers[slot]) {
     try { await rtcPeers[slot].addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
   } else if (msg.type === 'rtc-leave') {
-    if (rtcPeers[slot]) { try { rtcPeers[slot].close(); } catch (e) {} delete rtcPeers[slot]; }
-    if (window.rtcSlots[slot]) window.rtcSlots[slot].source = null;
-    const vid = document.getElementById('rtcVid' + slot); if (vid) vid.srcObject = null;
-    const lbl = document.getElementById('rtcLabel' + slot); if (lbl) lbl.textContent = `Ospite ${slot}`;
+    window.kickGuest(slot, true);
   }
 }
-
-
-function encodeWavMono(samples, sampleRate) {
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-  const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) view.setUint8(o + i, s.charCodeAt(i)); };
-  writeStr(0, 'RIFF'); view.setUint32(4, 36 + samples.length * 2, true); writeStr(8, 'WAVE');
-  writeStr(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true); view.setUint32(28, sampleRate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-  writeStr(36, 'data'); view.setUint32(40, samples.length * 2, true);
-  let offset = 44;
-  for (let i = 0; i < samples.length; i++, offset += 2) {
-    const s = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
-  }
-  return new Blob([view], { type: 'audio/wav' });
-}
-
-let wavProcessor = null, wavRegiaChunks = [], wavOspitiChunks = [], wavActive = false;
-window.startMultiTrackRec = () => {
-  if (!audioCtx || !studioOnlyGain) return;
-  wavRegiaChunks = []; wavOspitiChunks = []; wavActive = true;
-  const merger = audioCtx.createChannelMerger(2);
-  studioOnlyGain.connect(merger, 0, 0);
-  if (window.allGuestsBus) window.allGuestsBus.connect(merger, 0, 1);
-  wavProcessor = audioCtx.createScriptProcessor(4096, 2, 2);
-  wavProcessor.onaudioprocess = (e) => {
-    if (!wavActive) return;
-    wavRegiaChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-    wavOspitiChunks.push(new Float32Array(e.inputBuffer.getChannelData(1)));
-  };
-  merger.connect(wavProcessor);
-  wavProcessor.connect(audioCtx.destination);
-};
-
-window.stopAndDownloadMultiTracks = () => {
-  if (!wavActive) return;
-  wavActive = false;
-  if (wavProcessor) { try { wavProcessor.disconnect(); } catch (e) {} wavProcessor = null; }
-  const mergeFloat = (list) => {
-    const len = list.reduce((acc, a) => acc + a.length, 0);
-    const out = new Float32Array(len);
-    let pos = 0; list.forEach(a => { out.set(a, pos); pos += a.length; });
-    return out;
-  };
-  const sr = audioCtx ? audioCtx.sampleRate : 44100;
-  const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-  const regiaBlob = encodeWavMono(mergeFloat(wavRegiaChunks), sr);
-  const ospitiBlob = encodeWavMono(mergeFloat(wavOspitiChunks), sr);
-
-  const dl = (blob, name, delay) => setTimeout(() => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-  }, delay);
-
-  dl(regiaBlob, `CreAttivi_${ts}_01_Regia.wav`, 100);
-  dl(ospitiBlob, `CreAttivi_${ts}_02_Ospiti.wav`, 700);
-};
-
 let obsRegiaPeer = null;
 async function handleObsRegiaPing() {
   await initAudio();
@@ -722,4 +708,5 @@ if (typeof refreshRadioEngine === 'function') { refreshRadioEngine(); setInterva
 if (typeof loadProg === 'function') loadProg();
 if (typeof loadRegiaPal === 'function') loadRegiaPal();
 if (typeof startRegiaCamera === 'function') startRegiaCamera();
+
 
