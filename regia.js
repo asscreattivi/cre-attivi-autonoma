@@ -659,3 +659,74 @@ window.stopAndDownloadMultiTracks = () => {
 
 startRegiaCamera();
 if (!ws || ws.readyState !== 1) connectWS();
+
+let regiaPalData = {};
+const giorniWeek = ['domenica', 'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato'];
+if (document.getElementById('regiaPalDay')) {
+  document.getElementById('regiaPalDay').value = giorniWeek[new Date().getDay()];
+  document.getElementById('regiaPalDay').onchange = renderRegiaPal;
+}
+function renderRegiaPal() {
+  const day = document.getElementById('regiaPalDay').value;
+  const list = document.getElementById('regiaPalList');
+  if (!list) return;
+  const items = regiaPalData[day] || [];
+  if (!items.length) {
+    list.innerHTML = '<div style="color:#9ca3af; padding:4px;">Nessun programma inserito per questo giorno.</div>';
+    return;
+  }
+  list.innerHTML = items.map(it => `<div class="pal-item"><span><b>${it.inizio} - ${it.fine}</b> | ${it.programma}</span><span style="color:#9ca3af;">${it.speaker || ''}</span></div>`).join('');
+}
+async function loadRegiaPal() {
+  try {
+    regiaPalData = await (await fetch('/api/palinsesto')).json();
+    renderRegiaPal();
+  } catch (e) {
+    if (document.getElementById('regiaPalList')) document.getElementById('regiaPalList').textContent = 'Errore lettura palinsesto';
+  }
+}
+if (document.getElementById('btnRefreshPal')) document.getElementById('btnRefreshPal').onclick = loadRegiaPal;
+loadRegiaPal();
+
+
+let obsRegiaPeer = null;
+async function handleObsRegiaPing() {
+  await initAudio();
+  if (!regiaCamStream) await startRegiaCamera();
+  if (obsRegiaPeer) { try { obsRegiaPeer.close(); } catch (e) {} }
+  const pc = new RTCPeerConnection(rtcIceCfg);
+  obsRegiaPeer = pc;
+
+  const studioDest = audioCtx.createMediaStreamDestination();
+  if (micGain) micGain.connect(studioDest);
+  if (musicGain) musicGain.connect(studioDest);
+
+  const outStream = new MediaStream();
+  studioDest.stream.getAudioTracks().forEach(t => outStream.addTrack(t));
+  if (regiaCamStream && regiaCamStream.getVideoTracks().length) {
+    outStream.addTrack(regiaCamStream.getVideoTracks()[0]);
+  }
+  outStream.getTracks().forEach(t => pc.addTrack(t, outStream));
+
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate && ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'rtc-ice', from: 'regia', target: 'obs0', slot: 0, candidate: ev.candidate }));
+    }
+  };
+  const offer = await pc.createOffer({ offerToReceiveAudio: false, offerToReceiveVideo: false });
+  await pc.setLocalDescription(offer);
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-offer', from: 'regia', slot: 0, sdp: offer }));
+}
+
+const origHandleRtc = handleRtcMessage;
+handleRtcMessage = async function(msg) {
+  if (msg.slot === 0) {
+    if (msg.type === 'rtc-obs-ping') return handleObsRegiaPing();
+    if (msg.type === 'rtc-answer' && obsRegiaPeer) return obsRegiaPeer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+    if (msg.type === 'rtc-ice' && obsRegiaPeer && msg.candidate) {
+      try { await obsRegiaPeer.addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
+    }
+    return;
+  }
+  return origHandleRtc(msg);
+};

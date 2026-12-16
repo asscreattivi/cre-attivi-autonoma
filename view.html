@@ -13,7 +13,7 @@
   <script>
     const params = new URLSearchParams(location.search);
     const slot = parseInt(params.get('slot') || '1', 10);
-    const obsId = 'obs-' + slot + '-' + Math.random().toString(36).slice(2, 7);
+    const obsId = slot === 0 ? 'obs0' : ('obs-' + slot + '-' + Math.random().toString(36).slice(2, 7));
     const iceCfg = { iceServers: [{ urls: 'stun:stun.l.' + 'google.com:19302' }] };
     let pc = null, ws = null;
 
@@ -24,6 +24,7 @@
       ws.onmessage = async (ev) => {
         let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
         if (msg.slot !== slot) return;
+        if (slot === 0 && msg.type === 'rtc-offer') { (async () => { if (pc) { try { pc.close(); } catch (e) {} } pc = new RTCPeerConnection(iceCfg); pc.ontrack = (e) => { if (e.streams && e.streams[0]) { const v = document.getElementById('obsVideo'); v.srcObject = e.streams[0]; v.play().catch(() => {}); } }; pc.onicecandidate = (e) => { if (e.candidate && ws.readyState === 1) ws.send(JSON.stringify({ type: 'rtc-ice', from: obsId, target: 'regia', slot: 0, candidate: e.candidate })); }; await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp)); const ans = await pc.createAnswer(); await pc.setLocalDescription(ans); ws.send(JSON.stringify({ type: 'rtc-answer', target: 'regia', slot: 0, sdp: ans })); })(); return; }
         if (msg.type === 'rtc-join' || msg.type === 'rtc-join-obs') {
           if (pc) { try { pc.close(); } catch (e) {} }
           pc = new RTCPeerConnection(iceCfg);
@@ -57,3 +58,4 @@
   </script>
 </body>
 </html>
+
