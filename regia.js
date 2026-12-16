@@ -1,11 +1,13 @@
 ﻿let regiaPass = sessionStorage.getItem('regiaPass') || '';
 if (regiaPass === 'regia') document.getElementById('regiaLock').style.display = 'none';
+  connectWS();
 document.getElementById('btnUnlockRegia').onclick = () => {
   const val = document.getElementById('regiaPassInput').value;
   if (val === 'regia') {
     regiaPass = val;
     sessionStorage.setItem('regiaPass', val);
     document.getElementById('regiaLock').style.display = 'none';
+  connectWS();
   } else {
     alert('Password errata');
   }
@@ -450,7 +452,7 @@ loadRegiaPal();
 
 
 window.copyGuestLink = (slot) => {
-  if (!ws || ws.readyState !== 1) connectWS();
+  
   const link = `${location.origin}/ospite.html?slot=${slot}`;
   navigator.clipboard.writeText(link);
   alert(`Link Ospite ${slot} copiato:\n${link}`);
@@ -518,7 +520,7 @@ function ensureMixVideoTrack() {
 if (document.getElementById('btnToggleRegiaCam')) {
   document.getElementById('btnToggleRegiaCam').onclick = async () => {
     if (!regiaCamStream) await startRegiaCamera();
-if (!ws || ws.readyState !== 1) connectWS();
+
     regiaCamEnabled = !regiaCamEnabled;
     if (regiaCamStream) regiaCamStream.getVideoTracks().forEach(t => t.enabled = regiaCamEnabled);
     const b = document.getElementById('btnToggleRegiaCam');
@@ -659,7 +661,7 @@ window.stopAndDownloadMultiTracks = () => {
 };
 
 startRegiaCamera();
-if (!ws || ws.readyState !== 1) connectWS();
+
 
 
 
@@ -705,5 +707,6 @@ handleRtcMessage = async function(msg) {
   }
   return origHandleRtc(msg);
 };
+
 
 
