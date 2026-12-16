@@ -551,17 +551,19 @@ function ensureRtcSlot(slot) {
 }
 
 function buildMixMinusStream(excludeSlot) {
-  const mmDest = audioCtx.createMediaStreamDestination();
-  if (micGain) micGain.connect(mmDest);
-  if (musicGain) musicGain.connect(mmDest);
-  if (guestGain) guestGain.connect(mmDest);
-  if (window.rtcSlots) {
-    Object.keys(window.rtcSlots).forEach(k => {
-      if (parseInt(k, 10) !== excludeSlot && window.rtcSlots[k].gain) window.rtcSlots[k].gain.connect(mmDest);
-    });
-  }
   const outStream = new MediaStream();
-  mmDest.stream.getAudioTracks().forEach(t => outStream.addTrack(t));
+  if (audioCtx) {
+    const mmDest = audioCtx.createMediaStreamDestination();
+    if (micGain) micGain.connect(mmDest);
+    if (musicGain) musicGain.connect(mmDest);
+    if (guestGain) guestGain.connect(mmDest);
+    if (window.rtcSlots) {
+      Object.keys(window.rtcSlots).forEach(k => {
+        if (parseInt(k, 10) !== excludeSlot && window.rtcSlots[k].gain) window.rtcSlots[k].gain.connect(mmDest);
+      });
+    }
+    mmDest.stream.getAudioTracks().forEach(t => outStream.addTrack(t));
+  }
   const vTrack = ensureMixVideoTrack();
   if (vTrack) outStream.addTrack(vTrack);
   return outStream;
@@ -714,3 +716,9 @@ startRegiaCamera();
 
 
 
+
+
+if (typeof refreshRadioEngine === 'function') { refreshRadioEngine(); setInterval(refreshRadioEngine, 10000); }
+if (typeof loadProg === 'function') loadProg();
+if (typeof loadRegiaPal === 'function') loadRegiaPal();
+if (typeof startRegiaCamera === 'function') startRegiaCamera();
