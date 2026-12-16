@@ -281,6 +281,7 @@ document.getElementById('btnCaptureGuest').onclick = async () => {
 document.getElementById('guestVol').oninput = (e) => { if (guestGain) guestGain.gain.value = parseFloat(e.target.value); };
 
 function connectWS() {
+  if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${location.host}`);
   ws.onmessage = (e) => {
@@ -730,3 +731,4 @@ handleRtcMessage = async function(msg) {
   }
   return origHandleRtc(msg);
 };
+
