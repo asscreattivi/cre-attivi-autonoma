@@ -589,30 +589,24 @@ window.acceptGuest = async (slot) => {
   rtcPeers[slot] = pc;
 
   const mmStream = buildMixMinusStream(slot);
-  const aTrk = mmStream.getAudioTracks()[0];
-  const vTrk = mmStream.getVideoTracks()[0];
-  pc.addTransceiver(aTrk || 'audio', { direction: 'sendrecv', streams: [mmStream] });
-  pc.addTransceiver(vTrk || 'video', { direction: 'sendrecv', streams: [mmStream] });
+  mmStream.getTracks().forEach(t => pc.addTrack(t, mmStream));
 
   const remoteVidStream = new MediaStream();
   const remoteAudStream = new MediaStream();
 
   pc.ontrack = (ev) => {
+    const stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : remoteVidStream;
+    if (!ev.streams || !ev.streams[0]) stream.addTrack(ev.track);
     if (ev.track.kind === 'video') {
-      remoteVidStream.addTrack(ev.track);
       const vid = document.getElementById('rtcVid' + slot);
-      if (vid) {
-        vid.srcObject = remoteVidStream;
-        vid.muted = true;
-        vid.play().catch(() => {});
-      }
-    } else if (ev.track.kind === 'audio') {
-      remoteAudStream.addTrack(ev.track);
+      if (vid) { vid.srcObject = stream; vid.muted = true; vid.play().catch(() => {}); }
+    }
+    if (ev.track.kind === 'audio') {
       const attachGuestAudio = () => {
         if (!audioCtx) return setTimeout(attachGuestAudio, 300);
         ensureRtcSlot(slot);
         if (window.rtcSlots[slot] && !window.rtcSlots[slot].source) {
-          const src = audioCtx.createMediaStreamSource(remoteAudStream);
+          const src = audioCtx.createMediaStreamSource(stream);
           src.connect(window.rtcSlots[slot].gain);
           window.rtcSlots[slot].source = src;
         }
@@ -717,3 +711,4 @@ if (typeof startRegiaCamera === 'function') startRegiaCamera();
 window.addEventListener('beforeunload', (e) => {
   if (broadcastMode || wavActive) { e.preventDefault(); e.returnValue = ''; }
 });
+
