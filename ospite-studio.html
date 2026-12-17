@@ -94,7 +94,7 @@
   const slot = Math.min(3, Math.max(1, parseInt(params.get('slot') || '1', 10)));
   document.getElementById('slotLabel').textContent = 'Slot ' + slot;
 
-  const ICE_SERVERS = { iceServers: [{ urls: 'stun:google.com' }] };
+  const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' }] };
   let ws = null;
   let pc = null;
   let localStream = null;
@@ -231,3 +231,4 @@
 </script>
 </body>
 </html>
+

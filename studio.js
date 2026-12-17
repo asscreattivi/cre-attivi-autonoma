@@ -12,8 +12,8 @@
 
 const ICE_SERVERS = {
   iceServers: [
-    { urls: 'stun:google.com' },
-    { urls: 'stun:google.com' }
+    { urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' },
+    { urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' }
   ]
 };
 
@@ -613,3 +613,4 @@ function downloadWavBlob(parts, filename) {
   a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
 }
+

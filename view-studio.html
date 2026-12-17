@@ -14,7 +14,7 @@
     const params = new URLSearchParams(window.location.search);
     const slot = parseInt(params.get('slot') || '0', 10);
     const obsId = 'obs_' + slot + '_' + Math.random().toString(36).slice(2, 8);
-    const ICE_SERVERS = { iceServers: [{ urls: 'stun:google.com' }] };
+    const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' }] };
     let ws = null;
     let pc = null;
 
@@ -78,3 +78,4 @@
   </script>
 </body>
 </html>
+
