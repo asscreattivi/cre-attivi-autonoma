@@ -108,9 +108,8 @@
 <body>
 
 <header>
-  <img src="logo.png" alt="Logo" style="height:36px;width:auto;border-radius:6px;margin-right:10px;vertical-align:middle;" />
   <div style="display:flex;align-items:center;gap:12px;">
-    <span class="brand">🎙️ CRE-ATTIVI ON AIR · REGIA SNELLA</span>
+    <img src="logo.png" alt="Logo" style="height:28px;width:auto;border-radius:6px;vertical-align:middle;margin-right:8px;" /><span class="brand">🎙️ CRE-ATTIVI ON AIR · REGIA SNELLA</span>
     <span id="wsBadge" class="badge">Disconnesso</span>
   </div>
   <div style="display:flex;gap:8px;">
@@ -241,9 +240,14 @@
   </div>
 
   <!-- LINK RAPIDI OSPITI & OBS -->
-  <div class="links-box">
-    <strong>🔗 Link rapidi da condividere (clicca per copiare):</strong>
-    <div id="linksContainer" style="margin-top:8px;"></div>
+  <div class="links-box" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px;">
+    <div style="flex:1;min-width:280px;max-width:760px;">
+      <strong>🔗 Link rapidi da condividere (clicca su Copia):</strong>
+      <div id="linksContainer" style="margin-top:8px;"></div>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:center;padding:8px 16px;">
+      <img src="logo.png" alt="Cre-Attivi On Air" style="max-height:110px;width:auto;border-radius:12px;" />
+    </div>
   </div>
 </div>
 
@@ -282,5 +286,6 @@
 <script src="studio.js"></script>
 </body>
 </html>
+
 
 
