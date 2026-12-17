@@ -295,7 +295,7 @@ function connectWebSocket() {
 
     // Richiesta stream da OBS Studio (view-studio.html)
     if (msg.type === 'studio-obs-request' && msg.obsId) {
-      await handleObsRequest(msg.obsId, parseInt(msg.slot, 10) || 0);
+      await handleObsRequest(msg.obsId, msg.slot === 'mix' ? 'mix' : (parseInt(msg.slot, 10) || 0));
       return;
     }
 
@@ -676,4 +676,5 @@ async function toggleLiveStream() {
     btn.className = 'primary';
   }
 }
+
 
