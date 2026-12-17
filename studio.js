@@ -423,7 +423,14 @@ function cleanupGuest(slot, reason) {
 // === 5. INVIO FLUSSI A OBS STUDIO (view-studio.html) ===
 async function handleObsRequest(obsId, slot) {
   ensureLiveMixBus();
-  const streamToSend = slot === 'mix' ? (liveMixDest && liveMixDest.stream) : (slot === 0 ? localStream : (guests[slot] && guests[slot].stream));
+  let streamToSend = null;
+  if (slot === 'mix') {
+    streamToSend = liveMixDest ? liveMixDest.stream : null;
+  } else if (slot === 0) {
+    streamToSend = localStream;
+  } else if (guests[slot]) {
+    streamToSend = guests[slot].stream;
+  }
   if (!streamToSend) return;
 
   if (obsPeers[obsId]) { try { obsPeers[obsId].close(); } catch (e) {} }
@@ -454,7 +461,6 @@ async function handleObsRequest(obsId, slot) {
     sdp: pc.localDescription
   }));
 }
-
 // === 6. REGISTRATORE WAV NATIVO A 2 TRACCE SINCRONIZZATE ===
 function buildWavHeader(dataBytes, sampleRate) {
   const buffer = new ArrayBuffer(44);
@@ -676,6 +682,7 @@ async function toggleLiveStream() {
     btn.className = 'primary';
   }
 }
+
 
 
 
