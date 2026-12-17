@@ -1,0 +1,233 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cre-Attivi On Air - Collegamento Ospite</title>
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --border: #334155; --text: #f8fafc; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 12px 18px; background: #020617; border-bottom: 1px solid var(--border);
+    }
+    .container { max-width: 820px; margin: 20px auto; padding: 0 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
+    input {
+      width: 100%; padding: 11px; border-radius: 8px; border: 1px solid var(--border);
+      background: #0f172a; color: #fff; font-size: 1rem; margin: 10px 0;
+    }
+    button {
+      background: #0284c7; color: #fff; border: 1px solid #38bdf8; padding: 10px 16px;
+      border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 0.95rem;
+    }
+    button.sec { background: #334155; border-color: #475569; }
+    button.warn { background: #b45309; border-color: #f59e0b; }
+    button.danger { background: #b91c1c; border-color: #ef4444; }
+    .videos { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+    @media (max-width: 640px) { .videos { grid-template-columns: 1fr; } }
+    .vbox { position: relative; aspect-ratio: 16/9; background: #020617; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+    video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    video.mirror { transform: scaleX(-1); }
+    .vlabel { position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,0.65); padding: 3px 8px; border-radius: 5px; font-size: 0.8rem; }
+    .status { padding: 10px 14px; border-radius: 8px; background: #0f172a; border: 1px solid var(--border); font-weight: 600; text-align: center; }
+
+    /* Modal Guida */
+    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(2,6,23,0.82); z-index: 999; align-items: center; justify-content: center; padding: 16px; }
+    .modal { background: var(--card); border: 1px solid var(--border); border-radius: 14px; max-width: 540px; width: 100%; padding: 20px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+
+<header>
+  <strong style="color:var(--accent);">🎙️ CRE-ATTIVI ON AIR · OSPITE</strong>
+  <button type="button" class="sec" onclick="document.getElementById('helpModal').style.display='flex'">❓ Aiuto / Istruzioni</button>
+</header>
+
+<div class="container">
+  <div id="joinCard" class="card">
+    <h2 style="margin-top:0;">Ingresso in Studio (<span id="slotLabel">Slot 1</span>)</h2>
+    <p style="color:#94a3b8;font-size:0.92rem;">Indossa gli auricolari, scrivi il tuo nome e premi Entra.</p>
+    <input type="text" id="guestName" placeholder="Il tuo nome..." maxlength="25" />
+    <button style="width:100%;" onclick="joinStudio()">Entra in Collegamento</button>
+  </div>
+
+  <div id="liveCard" class="card" style="display:none;">
+    <div id="statusBox" class="status">In attesa che la Regia accetti il collegamento...</div>
+    <div class="videos">
+      <div class="vbox">
+        <video id="regiaVideo" autoplay playsinline></video>
+        <div class="vlabel">🎧 Studio / Regia</div>
+      </div>
+      <div class="vbox">
+        <video id="localVideo" class="mirror" autoplay muted playsinline></video>
+        <div class="vlabel">👤 Tu</div>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:14px;justify-content:center;flex-wrap:wrap;">
+      <button id="btnMic" class="sec" onclick="toggleMic()">🎤 Microfono ON</button>
+      <button id="btnCam" class="sec" onclick="toggleCam()">📷 Fotocamera ON</button>
+    </div>
+  </div>
+</div>
+
+<!-- GUIDA OSPITE -->
+<div id="helpModal" class="modal-backdrop" onclick="if(event.target===this) this.style.display='none'">
+  <div class="modal">
+    <h2 style="margin-top:0;color:var(--accent);">📋 Istruzioni per l'Ospite</h2>
+    <ul style="padding-left:20px;color:#cbd5e1;">
+      <li><strong>Usa sempre auricolari o cuffie:</strong> evita il vivavoce per non creare eco in diretta.</li>
+      <li><strong>Permessi browser:</strong> quando richiesto, clicca su <em>Consenti</em> per microfono e fotocamera.</li>
+      <li><strong>Attesa Regia:</strong> dopo aver premuto <em>Entra</em>, attendi qualche secondo che il regista accetti la tua chiamata.</li>
+      <li><strong>Rete lenta?</strong> Puoi premere <em>Fotocamera ON/OFF</em> per spegnere il video e mantenere l'audio cristallino.</li>
+      <li><strong>Non chiudere questa scheda</strong> finché la puntata non è terminata.</li>
+    </ul>
+    <div style="text-align:right;margin-top:14px;">
+      <button onclick="document.getElementById('helpModal').style.display='none'">Chiudi</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const params = new URLSearchParams(window.location.search);
+  const slot = Math.min(3, Math.max(1, parseInt(params.get('slot') || '1', 10)));
+  document.getElementById('slotLabel').textContent = 'Slot ' + slot;
+
+  const ICE_SERVERS = { iceServers: [{ urls: 'stun:google.com' }] };
+  let ws = null;
+  let pc = null;
+  let localStream = null;
+  let guestName = 'Ospite ' + slot;
+  let micOn = true;
+  let camOn = true;
+
+  function setStatus(txt) { document.getElementById('statusBox').textContent = txt; }
+
+  async function joinStudio() {
+    const val = document.getElementById('guestName').value.trim();
+    if (val) guestName = val;
+
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15 } }
+      });
+    } catch (e) {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch (err) {
+        alert('Impossibile accedere al microfono: ' + err.message);
+        return;
+      }
+    }
+
+    document.getElementById('localVideo').srcObject = localStream;
+    document.getElementById('joinCard').style.display = 'none';
+    document.getElementById('liveCard').style.display = 'block';
+    connectWs();
+  }
+
+  function connectWs() {
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    ws = new WebSocket(`${proto}//${window.location.host}`);
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'studio-register', role: 'ospite', slot: slot, name: guestName }));
+      setStatus('In attesa che la Regia accetti il collegamento...');
+    };
+
+    ws.onclose = () => {
+      setStatus('Connessione persa, riconnessione in corso...');
+      setTimeout(connectWs, 2500);
+    };
+
+    ws.onmessage = async (ev) => {
+      if (typeof ev.data !== 'string') return;
+      let msg;
+      try { msg = JSON.parse(ev.data); } catch (e) { return; }
+
+      if (msg.type === 'studio-regia-ready') {
+        ws.send(JSON.stringify({ type: 'studio-register', role: 'ospite', slot: slot, name: guestName }));
+        return;
+      }
+
+      if (msg.type === 'studio-offer') {
+        await handleOffer(msg.sdp);
+        return;
+      }
+
+      if (msg.type === 'studio-ice' && msg.fromRole === 'regia' && pc) {
+        await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+        return;
+      }
+
+      if (msg.type === 'studio-hangup' || (msg.type === 'studio-peer-left' && msg.role === 'regia')) {
+        if (pc) { try { pc.close(); } catch (e) {} pc = null; }
+        document.getElementById('regiaVideo').srcObject = null;
+        setStatus('Collegamento chiuso dalla Regia. In attesa...');
+      }
+    };
+  }
+
+  async function handleOffer(sdp) {
+    if (pc) { try { pc.close(); } catch (e) {} }
+    pc = new RTCPeerConnection(ICE_SERVERS);
+
+    localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
+
+    pc.ontrack = (e) => {
+      const s = e.streams[0];
+      if (s) {
+        document.getElementById('regiaVideo').srcObject = s;
+        setStatus('🟢 Collegato in diretta con la Regia!');
+      }
+    };
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: 'studio-ice',
+          targetRole: 'regia',
+          fromRole: 'ospite',
+          fromSlot: slot,
+          candidate: e.candidate
+        }));
+      }
+    };
+
+    await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    ws.send(JSON.stringify({
+      type: 'studio-answer',
+      targetRole: 'regia',
+      fromRole: 'ospite',
+      fromSlot: slot,
+      sdp: pc.localDescription
+    }));
+  }
+
+  function toggleMic() {
+    if (!localStream) return;
+    micOn = !micOn;
+    localStream.getAudioTracks().forEach(t => t.enabled = micOn);
+    const b = document.getElementById('btnMic');
+    b.textContent = micOn ? '🎤 Microfono ON' : '🔇 Microfono MUTO';
+    b.className = micOn ? 'sec' : 'danger';
+  }
+
+  function toggleCam() {
+    if (!localStream) return;
+    const vt = localStream.getVideoTracks();
+    if (!vt.length) return;
+    camOn = !camOn;
+    vt.forEach(t => t.enabled = camOn);
+    const b = document.getElementById('btnCam');
+    b.textContent = camOn ? '📷 Fotocamera ON' : '🚫 Fotocamera OFF';
+    b.className = camOn ? 'sec' : 'warn';
+  }
+</script>
+</body>
+</html>

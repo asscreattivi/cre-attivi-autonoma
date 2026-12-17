@@ -1,0 +1,283 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cre-Attivi On Air - Regia Snella (Studio)</title>
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8;
+      --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      padding: 12px 20px; background: #020617; border-bottom: 1px solid var(--border); gap: 10px;
+    }
+    .brand { font-weight: 800; font-size: 1.15rem; color: var(--accent); }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: #334155; }
+    .badge.ok { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid #22c55e; }
+    .badge.rec { background: rgba(239,68,68,0.25); color: #fca5a5; border: 1px solid #ef4444; animation: pulse 1.2s infinite; }
+    @keyframes pulse { 50% { opacity: 0.5; } }
+    button {
+      background: #334155; color: #fff; border: 1px solid #475569; padding: 8px 14px;
+      border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 0.9rem;
+    }
+    button:hover:not(:disabled) { filter: brightness(1.15); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: #0284c7; border-color: #38bdf8; }
+    button.success { background: #15803d; border-color: #22c55e; }
+    button.danger { background: #b91c1c; border-color: #ef4444; }
+    button.warn { background: #b45309; border-color: #f59e0b; }
+
+    /* Login Overlay */
+    #loginBox {
+      max-width: 380px; margin: 90px auto; background: var(--card); padding: 28px;
+      border-radius: 14px; border: 1px solid var(--border); text-align: center;
+    }
+    #loginBox input {
+      width: 100%; padding: 11px; margin: 14px 0; border-radius: 8px; border: 1px solid var(--border);
+      background: #0f172a; color: #fff; font-size: 1rem; text-align: center;
+    }
+
+    /* Main Grid */
+    #studioApp { display: none; max-width: 1280px; margin: 0 auto; padding: 18px; }
+    .rec-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px 18px; margin-bottom: 18px;
+    }
+    .rec-timer { font-family: monospace; font-size: 1.5rem; font-weight: 800; color: #f8fafc; }
+    .rec-mode { font-size: 0.8rem; color: var(--muted); }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(285px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .card-head { display: flex; justify-content: space-between; align-items: center; }
+    .slot-title { font-weight: 700; font-size: 1rem; }
+    .status-pill { font-size: 0.78rem; padding: 3px 8px; border-radius: 6px; background: #0f172a; color: var(--muted); }
+    .status-pill.waiting { background: rgba(245,158,11,0.2); color: #fbbf24; }
+    .status-pill.live { background: rgba(34,197,94,0.2); color: #4ade80; }
+
+    .video-wrap {
+      position: relative; width: 100%; aspect-ratio: 16/9; background: #020617;
+      border-radius: 8px; overflow: hidden; border: 1px solid #334155;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; display: block; }
+    video.mirror { transform: scaleX(-1); }
+    .video-label {
+      position: absolute; bottom: 6px; left: 8px; background: rgba(0,0,0,0.65);
+      padding: 2px 8px; border-radius: 4px; font-size: 0.78rem;
+    }
+
+    /* VU Meter */
+    .vu-wrap { display: flex; align-items: center; gap: 8px; font-size: 0.78rem; color: var(--muted); }
+    .vu-bar { flex: 1; height: 8px; background: #0f172a; border-radius: 4px; overflow: hidden; }
+    .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308, #ef4444); transition: width 0.08s linear; }
+
+    .controls { display: flex; flex-wrap: wrap; gap: 6px; }
+    .controls button { flex: 1; padding: 7px 10px; font-size: 0.82rem; }
+    .vol-row { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--muted); }
+    .vol-row input[type=range] { flex: 1; }
+
+    .links-box {
+      margin-top: 18px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 18px; font-size: 0.85rem;
+    }
+    .link-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid #293548; }
+    .link-row:last-child { border-bottom: none; }
+    code { background: #0f172a; padding: 3px 7px; border-radius: 5px; color: #7dd3fc; word-break: break-all; }
+
+    /* Modal Guida */
+    .modal-backdrop {
+      display: none; position: fixed; inset: 0; background: rgba(2,6,23,0.82);
+      z-index: 999; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      max-width: 680px; width: 100%; max-height: 85vh; overflow-y: auto; padding: 22px; line-height: 1.5;
+    }
+    .modal h2 { margin-top: 0; color: var(--accent); }
+    .modal h3 { margin-bottom: 4px; color: #e2e8f0; }
+    .modal ul { padding-left: 20px; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div style="display:flex;align-items:center;gap:12px;">
+    <span class="brand">🎙️ CRE-ATTIVI ON AIR · REGIA SNELLA</span>
+    <span id="wsBadge" class="badge">Disconnesso</span>
+  </div>
+  <div style="display:flex;gap:8px;">
+    <button type="button" onclick="openHelp()">❓ Guida Regia</button>
+  </div>
+</header>
+
+<!-- SCHERMATA LOGIN -->
+<div id="loginBox">
+  <h2 style="margin-top:0;">Accesso Regia Studio</h2>
+  <p style="color:var(--muted);font-size:0.9rem;">Inserisci la password della regia per attivare audio, video e registrazione.</p>
+  <input type="password" id="passInput" placeholder="Password regia..." onkeydown="if(event.key==='Enter') doLogin()" />
+  <button class="primary" style="width:100%;" onclick="doLogin()">Entra in Studio</button>
+  <p id="loginErr" style="color:#f87171;font-size:0.85rem;margin-bottom:0;"></p>
+</div>
+
+<!-- PANNELLO REGIA -->
+<div id="studioApp">
+
+  <!-- BARRA REGISTRAZIONE WAV 2 TRACCE -->
+  <div class="rec-bar">
+    <div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span id="recBadge" class="badge">PRONTO</span>
+        <span id="recTimer" class="rec-timer">00:00:00</span>
+      </div>
+      <div id="recModeInfo" class="rec-mode">Modalità: rilevamento scrittura su disco...</div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+      <button id="btnStartRec" class="danger" onclick="startRecording()">⏺ Avvia REC (WAV 2 Tracce)</button>
+      <button id="btnStopRec" class="warn" onclick="stopRecording()" disabled>⏹ Stop e Finalizza</button>
+    </div>
+  </div>
+
+  <!-- GRIGLIA 4 POSTAZIONI (REGIA + 3 OSPITI) -->
+  <div class="grid">
+    <!-- SLOT 0: REGIA -->
+    <div class="card">
+      <div class="card-head">
+        <span class="slot-title">🎧 Postazione 0 · Regia</span>
+        <span id="status-0" class="status-pill live">Locale Attivo</span>
+      </div>
+      <div class="video-wrap">
+        <video id="video-0" class="mirror" autoplay muted playsinline></video>
+        <div class="video-label">Regia (Tu)</div>
+      </div>
+      <div class="vu-wrap">
+        <span>MIC</span>
+        <div class="vu-bar"><div id="vu-0" class="vu-fill"></div></div>
+      </div>
+      <div class="controls">
+        <button id="btnMuteRegia" onclick="toggleRegiaMute()">🎤 Mic ON</button>
+        <button id="btnCamRegia" onclick="toggleRegiaCam()">📷 Cam ON</button>
+      </div>
+    </div>
+
+    <!-- SLOT 1: OSPITE 1 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="slot-title" id="title-1">👤 Ospite 1</span>
+        <span id="status-1" class="status-pill">Libero</span>
+      </div>
+      <div class="video-wrap">
+        <video id="video-1" autoplay playsinline></video>
+        <div class="video-label" id="label-1">Slot 1</div>
+      </div>
+      <div class="vu-wrap">
+        <span>IN</span>
+        <div class="vu-bar"><div id="vu-1" class="vu-fill"></div></div>
+      </div>
+      <div class="vol-row">
+        <span>Vol</span>
+        <input type="range" min="0" max="1.5" step="0.05" value="1" oninput="setGuestGain(1, this.value)" />
+      </div>
+      <div class="controls">
+        <button id="btnAccept-1" class="success" onclick="acceptGuest(1)" disabled>✅ Accetta</button>
+        <button id="btnHangup-1" class="danger" onclick="hangupGuest(1)" disabled>❌ Chiudi</button>
+      </div>
+    </div>
+
+    <!-- SLOT 2: OSPITE 2 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="slot-title" id="title-2">👤 Ospite 2</span>
+        <span id="status-2" class="status-pill">Libero</span>
+      </div>
+      <div class="video-wrap">
+        <video id="video-2" autoplay playsinline></video>
+        <div class="video-label" id="label-2">Slot 2</div>
+      </div>
+      <div class="vu-wrap">
+        <span>IN</span>
+        <div class="vu-bar"><div id="vu-2" class="vu-fill"></div></div>
+      </div>
+      <div class="vol-row">
+        <span>Vol</span>
+        <input type="range" min="0" max="1.5" step="0.05" value="1" oninput="setGuestGain(2, this.value)" />
+      </div>
+      <div class="controls">
+        <button id="btnAccept-2" class="success" onclick="acceptGuest(2)" disabled>✅ Accetta</button>
+        <button id="btnHangup-2" class="danger" onclick="hangupGuest(2)" disabled>❌ Chiudi</button>
+      </div>
+    </div>
+
+    <!-- SLOT 3: OSPITE 3 -->
+    <div class="card">
+      <div class="card-head">
+        <span class="slot-title" id="title-3">👤 Ospite 3</span>
+        <span id="status-3" class="status-pill">Libero</span>
+      </div>
+      <div class="video-wrap">
+        <video id="video-3" autoplay playsinline></video>
+        <div class="video-label" id="label-3">Slot 3</div>
+      </div>
+      <div class="vu-wrap">
+        <span>IN</span>
+        <div class="vu-bar"><div id="vu-3" class="vu-fill"></div></div>
+      </div>
+      <div class="vol-row">
+        <span>Vol</span>
+        <input type="range" min="0" max="1.5" step="0.05" value="1" oninput="setGuestGain(3, this.value)" />
+      </div>
+      <div class="controls">
+        <button id="btnAccept-3" class="success" onclick="acceptGuest(3)" disabled>✅ Accetta</button>
+        <button id="btnHangup-3" class="danger" onclick="hangupGuest(3)" disabled>❌ Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LINK RAPIDI OSPITI & OBS -->
+  <div class="links-box">
+    <strong>🔗 Link rapidi da condividere (clicca per copiare):</strong>
+    <div id="linksContainer" style="margin-top:8px;"></div>
+  </div>
+</div>
+
+<!-- FINESTRA GUIDA REGIA -->
+<div id="helpModal" class="modal-backdrop" onclick="if(event.target===this) closeHelp()">
+  <div class="modal">
+    <h2>📖 Guida Rapida Regia Snella</h2>
+    <h3>1. Preparazione prima della puntata</h3>
+    <ul>
+      <li><strong>Usa sempre cuffie o auricolari:</strong> evita che la voce degli ospiti rientri nel tuo microfono.</li>
+      <li><strong>Su Opera / Chrome desktop:</strong> tieni questa scheda aperta in una finestra dedicata e disattiva il risparmio energetico/sospensione schede inattive.</li>
+      <li>Controlla la barra <strong>MIC</strong> della Regia: deve muoversi quando parli.</li>
+    </ul>
+    <h3>2. Collegamento Ospiti (Max 3)</h3>
+    <ul>
+      <li>Invia a ciascun ospite il rispettivo link (<code>?slot=1</code>, <code>?slot=2</code>, <code>?slot=3</code>).</li>
+      <li>Quando l'ospite apre il link, lo slot diventa giallo (<em>In attesa</em>) e si attiva il tasto <strong>Accetta</strong>.</li>
+      <li>Premi <strong>Accetta</strong> per avviare audio e video. Ogni ospite riceve automaticamente il ritorno <em>Mix-Minus</em> (sente te e gli altri ospiti, ma mai se stesso).</li>
+    </ul>
+    <h3>3. Registrazione WAV a 2 tracce per Audacity 4</h3>
+    <ul>
+      <li>Premi <strong>Avvia REC</strong>: su Opera/Chrome/Edge ti verrà chiesto di scegliere una cartella sul PC.</li>
+      <li>Verranno scritti direttamente su disco secondo per secondo due file sincronizzati: <code>01_Regia.wav</code> (solo la tua voce) e <code>02_Ospiti.wav</code> (tutti gli ospiti insieme).</li>
+      <li>Su Android o browser senza accesso diretto al disco, i due file vengono salvati in memoria e scaricati automaticamente al clic su <strong>Stop e Finalizza</strong>.</li>
+    </ul>
+    <h3>4. Collegamento con OBS Studio</h3>
+    <ul>
+      <li>Aggiungi in OBS una sorgente <strong>Browser</strong> usando gli URL <code>view-studio.html?slot=0</code> (Regia) e <code>?slot=1..3</code> (Ospiti).</li>
+    </ul>
+    <div style="text-align:right;margin-top:16px;">
+      <button class="primary" onclick="closeHelp()">Ho capito, chiudi</button>
+    </div>
+  </div>
+</div>
+
+<script src="studio.js"></script>
+</body>
+</html>

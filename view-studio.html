@@ -1,0 +1,80 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <title>OBS View Studio</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+    video { width: 100vw; height: 100vh; object-fit: cover; display: block; }
+  </style>
+</head>
+<body>
+  <video id="obsVideo" autoplay playsinline></video>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const slot = parseInt(params.get('slot') || '0', 10);
+    const obsId = 'obs_' + slot + '_' + Math.random().toString(36).slice(2, 8);
+    const ICE_SERVERS = { iceServers: [{ urls: 'stun:google.com' }] };
+    let ws = null;
+    let pc = null;
+
+    function connectObs() {
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${window.location.host}`);
+
+      ws.onopen = () => {
+        ws.send(JSON.stringify({ type: 'studio-register', role: 'obs', slot: slot }));
+        ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot }));
+      };
+
+      ws.onclose = () => setTimeout(connectObs, 3000);
+
+      ws.onmessage = async (ev) => {
+        if (typeof ev.data !== 'string') return;
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+
+        if (msg.type === 'studio-regia-ready') {
+          ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot }));
+          return;
+        }
+
+        if (msg.type === 'studio-offer' && msg.obsId === obsId) {
+          if (pc) { try { pc.close(); } catch (e) {} }
+          pc = new RTCPeerConnection(ICE_SERVERS);
+          pc.ontrack = (e) => {
+            if (e.streams[0]) document.getElementById('obsVideo').srcObject = e.streams[0];
+          };
+          pc.onicecandidate = (e) => {
+            if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({
+                type: 'studio-ice',
+                targetRole: 'regia',
+                fromRole: 'obs',
+                obsId: obsId,
+                candidate: e.candidate
+              }));
+            }
+          };
+          await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          const ans = await pc.createAnswer();
+          await pc.setLocalDescription(ans);
+          ws.send(JSON.stringify({
+            type: 'studio-answer',
+            targetRole: 'regia',
+            fromRole: 'obs',
+            obsId: obsId,
+            sdp: pc.localDescription
+          }));
+        }
+
+        if (msg.type === 'studio-ice' && msg.fromRole === 'regia' && msg.obsId === obsId && pc) {
+          await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+        }
+      };
+    }
+
+    connectObs();
+  </script>
+</body>
+</html>
