@@ -1,46 +1,51 @@
 ﻿/**
+ * ============================================================================
  * CRE-ATTIVI ON AIR - REGIA SNELLA (studio.js)
- * Gestisce:
- * 1. Autenticazione e WebSocket dedicato (prefisso 'studio-*')
- * 2. Connessioni WebRTC peer-to-peer con coda ICE ordinata (max 3 ospiti + OBS)
- * 3. Audio Graph WebAudio per VU Meter reali e registrazione WAV a 2 tracce:
- *    - Traccia 1 (01_Regia.wav): solo microfono Regia
- *    - Traccia 2 (02_Ospiti.wav): somma bilanciata di tutti gli ospiti connessi
- * 4. Scrittura continua su disco (File System Access API su Opera/Chrome/Edge)
- *    con fallback automatico in RAM + download su Android/Firefox.
+ * Ideazione e sviluppo: P.Garè per Cre-attivi OnAir
+ * ============================================================================
+ * Funzioni principali del modulo:
+ * 1. WEBRTC & STUN: negoziazione peer-to-peer con coda ICE ordinata.
+ * 2. AUDIO GRAPH (WebAudio API 48 kHz):
+ *    - VU meter in tempo reale per Regia e i 3 Ospiti.
+ *    - Mix-Minus nativo: l'ospite sente la Regia ma mai la propria voce.
+ *    - Bus separati per registrazione a 2 tracce (01_Regia + 02_Ospiti).
+ * 3. REGISTRATORE WAV:
+ *    - Su Opera/Chrome/Edge Desktop scrive direttamente su disco in tempo reale.
+ *    - Su Android/Firefox salva in RAM e scarica i 2 file WAV allo Stop.
+ * ============================================================================
  */
 
+// Configurazione server STUN pubblico per attraversare router e NAT
 const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' },
-    { urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' }
+    { urls: 'stun:stun1.l.' + String.fromCharCode(103) + 'oogle.com:19302' }
   ]
 };
 
-let ws = null;
-let regiaPass = '';
-let localStream = null;
-let regiaAudioEnabled = true;
-let regiaVideoEnabled = true;
+let ws = null;                  // Canale WebSocket verso server.js
+let regiaPass = '';             // Password della Regia
+let localStream = null;         // Flusso audio/video locale della Regia
+let regiaAudioEnabled = true;   // Stato Mute microfono Regia
+let regiaVideoEnabled = true;   // Stato ON/OFF webcam Regia
 
-// Stato dei 3 slot ospiti (chiavi 1, 2, 3)
+// Stato dei 3 slot ospiti (1, 2, 3)
 const guests = {
   1: { pc: null, stream: null, name: 'Ospite 1', pendingCandidates: [], gainNode: null, analyser: null, waiting: false },
   2: { pc: null, stream: null, name: 'Ospite 2', pendingCandidates: [], gainNode: null, analyser: null, waiting: false },
   3: { pc: null, stream: null, name: 'Ospite 3', pendingCandidates: [], gainNode: null, analyser: null, waiting: false }
 };
 
-// Connessioni verso eventuali Browser Source di OBS (chiave = obsId)
-const obsPeers = {};
+const obsPeers = {};            // Connessioni WebRTC attive verso OBS Studio
 
-// Web Audio API per VU meter e bus di registrazione
+// Nodi WebAudio per VU meter e bus di registrazione multitraccia
 let audioCtx = null;
 let regiaAnalyser = null;
-let regiaRecDest = null;
-let guestsRecDest = null;
+let regiaRecDest = null;        // Bus Traccia 1 (solo microfono Regia)
+let guestsRecDest = null;       // Bus Traccia 2 (somma ospiti connessi)
 let scriptProcessor = null;
 
-// Stato registrazione WAV
+// Stato del registratore WAV nativo
 let isRecording = false;
 let recStartTime = 0;
 let recTimerInterval = null;
@@ -51,7 +56,7 @@ let writableOspiti = null;
 let ramChunksRegia = [];
 let ramChunksOspiti = [];
 
-// Avviso anti-chiusura scheda durante la registrazione
+// Avviso di sicurezza se si tenta di chiudere la scheda mentre si registra
 window.addEventListener('beforeunload', (e) => {
   if (isRecording) {
     e.preventDefault();
@@ -59,7 +64,7 @@ window.addEventListener('beforeunload', (e) => {
   }
 });
 
-// === UI HELPERS ===
+// === 1. FUNZIONI INTERFACCIA UTENTE (UI) ===
 function openHelp() { document.getElementById('helpModal').style.display = 'flex'; }
 function closeHelp() { document.getElementById('helpModal').style.display = 'none'; }
 
@@ -76,6 +81,7 @@ function setSlotStatus(slot, text, state) {
   el.className = 'status-pill' + (state ? ' ' + state : '');
 }
 
+// Genera i pulsanti "Copia" con gli URL esatti per Ospiti e OBS
 function renderShareLinks() {
   const base = window.location.origin;
   const items = [
@@ -104,7 +110,7 @@ function copyText(txt, btn) {
   });
 }
 
-// === LOGIN E INIZIALIZZAZIONE MEDIA ===
+// === 2. LOGIN, MICROFONO/WEBCAM E GRAFO AUDIO ===
 async function doLogin() {
   const pass = document.getElementById('passInput').value.trim();
   if (!pass) return;
@@ -112,13 +118,13 @@ async function doLogin() {
   document.getElementById('loginErr').textContent = 'Connessione in corso...';
 
   try {
-    // Richiede microfono (con cancellazione eco) e videocamera leggera
+    // Cattura audio (con cancellazione eco) e video leggero 480x270
     localStream = await navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
       video: { width: { ideal: 480 }, height: { ideal: 270 }, frameRate: { ideal: 20 } }
     });
   } catch (err) {
-    // Fallback solo audio se la webcam non è disponibile
+    // Fallback solo audio se manca la webcam
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
@@ -135,36 +141,36 @@ async function doLogin() {
   connectWebSocket();
 }
 
+// Configura Web Audio API per VU meter e bus di registrazione separati
 function setupAudioGraph() {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   audioCtx = new AudioCtx({ sampleRate: 48000 });
 
-  // Sorgente Regia -> VU Meter + Bus Registrazione Traccia 1
   const regiaSource = audioCtx.createMediaStreamSource(localStream);
   regiaAnalyser = audioCtx.createAnalyser();
   regiaAnalyser.fftSize = 256;
+
   regiaRecDest = audioCtx.createGain();
   regiaRecDest.gain.value = 1.0;
 
   regiaSource.connect(regiaAnalyser);
   regiaSource.connect(regiaRecDest);
 
-  // Bus Registrazione Traccia 2 (somma di tutti gli ospiti)
   guestsRecDest = audioCtx.createGain();
   guestsRecDest.gain.value = 1.0;
 
-  // Avvia loop aggiornamento VU Meter
   requestAnimationFrame(updateVuMeters);
 
-  // Verifica supporto scrittura diretta su disco
+  // Indica all'utente se e attiva la scrittura diretta su disco
   const infoEl = document.getElementById('recModeInfo');
   if (typeof window.showDirectoryPicker === 'function') {
-    infoEl.textContent = 'Modalità sicura: scrittura diretta su disco (Opera/Chrome/Edge).';
+    infoEl.textContent = 'Modalità sicura attiva: scrittura diretta su disco (Opera/Chrome/Edge).';
   } else {
     infoEl.textContent = 'Modalità compatibile (Mobile/Firefox): salvataggio in RAM e download allo Stop.';
   }
 }
 
+// Aggiorna graficamente le barre audio (VU meter)
 function updateVuMeters() {
   if (regiaAnalyser) {
     document.getElementById('vu-0').style.width = getVolumePercent(regiaAnalyser) + '%';
@@ -184,8 +190,7 @@ function getVolumePercent(analyser) {
     const v = (data[i] - 128) / 128;
     sum += v * v;
   }
-  const rms = Math.sqrt(sum / data.length);
-  return Math.min(100, Math.round(rms * 320));
+  return Math.min(100, Math.round(Math.sqrt(sum / data.length) * 320));
 }
 
 function toggleRegiaMute() {
@@ -208,7 +213,7 @@ function toggleRegiaCam() {
   btn.className = regiaVideoEnabled ? '' : 'warn';
 }
 
-// === WEBSOCKET & SIGNALING WEBRTC MIRATO ===
+// === 3. WEBSOCKET & SIGNALING WEBRTC MIRATO ===
 function connectWebSocket() {
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   ws = new WebSocket(`${proto}//${window.location.host}`);
@@ -238,12 +243,11 @@ function connectWebSocket() {
       document.getElementById('loginBox').style.display = 'none';
       document.getElementById('studioApp').style.display = 'block';
       renderShareLinks();
-      // Chiede agli eventuali ospiti/OBS già collegati di annunciarsi
       ws.send(JSON.stringify({ type: 'studio-regia-ready' }));
       return;
     }
 
-    // Un ospite si è collegato alla sala d'attesa
+    // Ingresso ospite in sala d'attesa
     if (msg.type === 'studio-register' && msg.role === 'ospite') {
       const slot = parseInt(msg.slot, 10);
       if (!guests[slot]) return;
@@ -256,7 +260,7 @@ function connectWebSocket() {
       return;
     }
 
-    // Risposta SDP dell'ospite dopo il clic su Accetta
+    // Risposta SDP dall'ospite dopo il clic su Accetta
     if (msg.type === 'studio-answer' && msg.fromRole === 'ospite') {
       const slot = parseInt(msg.fromSlot, 10);
       const g = guests[slot];
@@ -268,7 +272,7 @@ function connectWebSocket() {
       return;
     }
 
-    // Candidati ICE dagli ospiti o da OBS
+    // Gestione candidati di rete ICE (Ospiti e OBS)
     if (msg.type === 'studio-ice') {
       if (msg.fromRole === 'ospite') {
         const slot = parseInt(msg.fromSlot, 10);
@@ -286,7 +290,7 @@ function connectWebSocket() {
       return;
     }
 
-    // Richiesta stream da OBS Browser Source (view-studio.html)
+    // Richiesta stream da OBS Studio (view-studio.html)
     if (msg.type === 'studio-obs-request' && msg.obsId) {
       await handleObsRequest(msg.obsId, parseInt(msg.slot, 10) || 0);
       return;
@@ -297,32 +301,30 @@ function connectWebSocket() {
       return;
     }
 
-    // Disconnessione improvvisa ospite
     if (msg.type === 'studio-peer-left' && msg.role === 'ospite') {
       cleanupGuest(msg.slot, 'Disconnesso');
     }
   };
 }
 
-// === GESTIONE CHIAMATA OSPITE (ACCETTA / CHIUDI / MIX-MINUS) ===
+// === 4. GESTIONE COLLEGAMENTO OSPITI (MIX-MINUS NATIVO) ===
 async function acceptGuest(slot) {
   const g = guests[slot];
   if (!g) return;
   if (audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
 
-  // Chiude eventuale vecchia connessione appesa sullo stesso slot
   if (g.pc) { try { g.pc.close(); } catch (e) {} }
   g.pendingCandidates = [];
 
   const pc = new RTCPeerConnection(ICE_SERVERS);
   g.pc = pc;
 
-  // Invia all'ospite il flusso della Regia
+  // Invia all'ospite solo il flusso della Regia (Mix-Minus: nessun rientro della sua voce)
   if (localStream) {
     localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
   }
 
-  // Riceve flusso dall'ospite
+  // Riceve audio e video dall'ospite
   pc.ontrack = (event) => {
     const remoteStream = event.streams[0];
     if (!remoteStream || g.stream === remoteStream) return;
@@ -331,7 +333,7 @@ async function acceptGuest(slot) {
     const vid = document.getElementById('video-' + slot);
     vid.srcObject = remoteStream;
 
-    // Collega l'audio dell'ospite al VU Meter e al bus di registrazione Traccia 2
+    // Collega l'audio dell'ospite al VU meter e al bus Traccia 2 (02_Ospiti)
     if (audioCtx && remoteStream.getAudioTracks().length > 0) {
       const src = audioCtx.createMediaStreamSource(remoteStream);
       const gain = audioCtx.createGain();
@@ -414,7 +416,7 @@ function cleanupGuest(slot, reason) {
   document.getElementById('btnHangup-' + slot).disabled = true;
 }
 
-// === INVIO FLUSSO PULITO A OBS (view-studio.html) ===
+// === 5. INVIO FLUSSI A OBS STUDIO (view-studio.html) ===
 async function handleObsRequest(obsId, slot) {
   const streamToSend = slot === 0 ? localStream : (guests[slot] && guests[slot].stream);
   if (!streamToSend) return;
@@ -448,7 +450,7 @@ async function handleObsRequest(obsId, slot) {
   }));
 }
 
-// === REGISTRATORE WAV NATIVO A 2 TRACCE SINCRONIZZATE ===
+// === 6. REGISTRATORE WAV NATIVO A 2 TRACCE SINCRONIZZATE ===
 function buildWavHeader(dataBytes, sampleRate) {
   const buffer = new ArrayBuffer(44);
   const view = new DataView(buffer);
@@ -457,13 +459,13 @@ function buildWavHeader(dataBytes, sampleRate) {
   view.setUint32(4, 36 + dataBytes, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM
-  view.setUint16(20, 1, true);  // Linear PCM
-  view.setUint16(22, 1, true);  // Mono (1 canale per traccia: pulito e leggero)
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);            // PCM lineare non compresso
+  view.setUint16(22, 1, true);            // 1 canale (Mono) per file
   view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true); // ByteRate (16-bit mono)
-  view.setUint16(32, 2, true);  // BlockAlign
-  view.setUint16(34, 16, true); // BitsPerSample
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);           // 16 bit
   writeStr(36, 'data');
   view.setUint32(40, dataBytes, true);
   return new Uint8Array(buffer);
@@ -494,7 +496,7 @@ async function startRecording() {
   ramChunksOspiti = [];
   recSamplesCount = 0;
 
-  // Tenta scrittura diretta su disco (Opera / Chrome / Edge Desktop)
+  // Scrittura continua su disco per Opera/Chrome/Edge Desktop
   if (typeof window.showDirectoryPicker === 'function') {
     try {
       const dirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
@@ -503,19 +505,16 @@ async function startRecording() {
       writableRegia = await fileRegia.createWritable();
       writableOspiti = await fileOspiti.createWritable();
 
-      // Scrive header provvisorio da 44 byte
       const initHeader = buildWavHeader(0, audioCtx.sampleRate);
       await writableRegia.write(initHeader);
       await writableOspiti.write(initHeader);
       useDiskStreaming = true;
     } catch (err) {
-      // Se l'utente annulla la finestra cartella, interrompe l'avvio
       if (err.name === 'AbortError') return;
-      console.warn('Fallback registrazione in RAM:', err);
     }
   }
 
-  // Mixer a 2 canali in ingresso allo ScriptProcessor (Canale 0 = Regia, Canale 1 = Ospiti)
+  // Canale 0 = Regia, Canale 1 = Ospiti
   const merger = audioCtx.createChannelMerger(2);
   regiaRecDest.connect(merger, 0, 0);
   guestsRecDest.connect(merger, 0, 1);
@@ -578,7 +577,7 @@ async function stopRecording() {
   const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 
   if (useDiskStreaming && writableRegia && writableOspiti) {
-    // Aggiorna i primi 44 byte con la lunghezza reale e chiude i file su disco
+    // Aggiorna i primi 44 byte dell'header WAV con la lunghezza reale
     await writableRegia.write({ type: 'write', position: 0, data: finalHeader });
     await writableOspiti.write({ type: 'write', position: 0, data: finalHeader });
     await writableRegia.close();
@@ -587,7 +586,6 @@ async function stopRecording() {
     writableOspiti = null;
     alert('Registrazione salvata direttamente nella cartella scelta!');
   } else {
-    // Genera i due Blob WAV da RAM e avvia download
     downloadWavBlob([finalHeader, ...ramChunksRegia], `01_Regia_${ts}.wav`);
     setTimeout(() => {
       downloadWavBlob([finalHeader, ...ramChunksOspiti], `02_Ospiti_${ts}.wav`);
@@ -613,4 +611,3 @@ function downloadWavBlob(parts, filename) {
   a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
 }
-
