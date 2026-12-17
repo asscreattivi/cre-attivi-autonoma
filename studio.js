@@ -350,6 +350,7 @@ async function acceptGuest(slot) {
     }
 
     setSlotStatus(slot, 'In Onda / Collegato', 'live');
+    if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'studio-slot-live', targetRole: 'obs', slot: slot })); }
     document.getElementById('btnAccept-' + slot).disabled = true;
     document.getElementById('btnHangup-' + slot).disabled = false;
   };
@@ -611,3 +612,4 @@ function downloadWavBlob(parts, filename) {
   a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
 }
+

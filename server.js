@@ -394,6 +394,59 @@ chatHistory.push(entry);
   ws.on('close', () => { if (liveFfmpeg) { try { liveFfmpeg.stdin.end(); } catch (e) {} liveFfmpeg = null; } });
 });
 
+// === INGRESSO DIRETTA DA OBS STUDIO (HTTP POST / FFmpeg Custom Output) ===
+app.post('/obs-live', (req, res) => {
+  if (req.query.pass !== REGIA_PASSWORD) {
+    return res.status(401).send('Password Regia errata');
+  }
+  if (liveFfmpeg) {
+    try { liveFfmpeg.stdin.end(); } catch (e) {}
+    liveFfmpeg = null;
+  }
+  stopBgProcess();
+  currentSource = 'live';
+  currentTrackName = 'Diretta Live OBS Studio';
+
+  const obsFf = spawn(ffmpegPath, [
+    '-threads', '1',
+    '-i', 'pipe:0',
+    '-vn',
+    '-c:a', 'libmp3lame',
+    '-b:a', '128k',
+    '-ar', '44100',
+    '-ac', '2',
+    '-f', 'mp3',
+    'pipe:1'
+  ]);
+  liveFfmpeg = obsFf;
+
+  obsFf.stdin.on('error', () => {});
+  obsFf.stdout.on('data', (chunk) => broadcastAudio(chunk));
+
+  req.on('data', (chunk) => {
+    if (obsFf && obsFf.stdin.writable) obsFf.stdin.write(chunk);
+  });
+
+  const endObs = () => {
+    if (liveFfmpeg === obsFf) {
+      try { obsFf.stdin.end(); } catch (e) {}
+      liveFfmpeg = null;
+      currentSource = 'idle';
+      startAutoDjLoop();
+    }
+    if (!res.headersSent) res.status(200).end();
+  };
+
+  req.on('end', endObs);
+  req.on('close', endObs);
+  obsFf.on('close', () => {
+    if (liveFfmpeg === obsFf) {
+      liveFfmpeg = null;
+      currentSource = 'idle';
+      startAutoDjLoop();
+    }
+  });
+});
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log('====================================================');
@@ -489,4 +542,5 @@ function loadChatFromGoogleSheet() {
   fetchChatCsv(chatSheetUrl);
 }
 loadChatFromGoogleSheet();
+
 
