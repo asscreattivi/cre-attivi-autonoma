@@ -272,6 +272,21 @@ app.post('/api/open-recordings', (req, res) => {
 });
 
 wss.on('connection', (ws) => {
+  ws.on('close', () => {
+    if (ws.studioRole === 'ospite' && ws.studioSlot) {
+      wss.clients.forEach(c => {
+        if (c.readyState === WebSocket.OPEN && (c.studioRole === 'regia' || c.studioRole === 'obs')) {
+          c.send(JSON.stringify({ type: 'studio-peer-left', role: 'ospite', slot: ws.studioSlot }));
+        }
+      });
+    } else if (ws.studioRole === 'regia') {
+      wss.clients.forEach(c => {
+        if (c.readyState === WebSocket.OPEN && (c.studioRole === 'ospite' || c.studioRole === 'obs')) {
+          c.send(JSON.stringify({ type: 'studio-peer-left', role: 'regia', slot: 0 }));
+        }
+      });
+    }
+  });
   const cutoff = Date.now() - 7 * 24 * 3600 * 1000;
   chatHistory = chatHistory.filter(m => m.ts > cutoff);
   if (chatHistory.length) ws.send(JSON.stringify({ type: 'chat_history', messages: chatHistory }));
@@ -299,6 +314,45 @@ chatHistory.push(entry);
         } catch (e) {}
         try { fs.writeFileSync(chatHistPath, JSON.stringify(chatHistory)); } catch (e) {}
         wss.clients.forEach(c => { if (c.readyState === WebSocket.OPEN) c.send(JSON.stringify(entry)); });
+        return;
+      }
+      // === REGIA SNELLA (STUDIO): ROUTING MIRATO WEBRTC ===
+      if (msg && typeof msg.type === 'string' && msg.type.startsWith('studio-')) {
+        if (msg.type === 'studio-register') {
+          if (msg.role === 'regia') {
+            if (msg.pass !== REGIA_PASSWORD) {
+              ws.send(JSON.stringify({ type: 'studio-auth-error' }));
+              return;
+            }
+            ws.studioRole = 'regia';
+            ws.studioSlot = 0;
+            ws.send(JSON.stringify({ type: 'studio-auth-ok' }));
+          } else if (msg.role === 'ospite') {
+            const slot = parseInt(msg.slot, 10);
+            if (slot >= 1 && slot <= 3) {
+              ws.studioRole = 'ospite';
+              ws.studioSlot = slot;
+              ws.studioName = String(msg.name || ('Ospite ' + slot)).slice(0, 30);
+            }
+          } else if (msg.role === 'obs') {
+            ws.studioRole = 'obs';
+            ws.studioSlot = parseInt(msg.slot, 10) || 0;
+          }
+          // Inoltra registrazione alla regia se presente
+          wss.clients.forEach(c => {
+            if (c !== ws && c.readyState === WebSocket.OPEN && c.studioRole === 'regia') {
+              c.send(JSON.stringify(msg));
+            }
+          });
+          return;
+        }
+        // Inoltro mirato tra Regia, Ospiti e OBS
+        wss.clients.forEach(c => {
+          if (c === ws || c.readyState !== WebSocket.OPEN || !c.studioRole) return;
+          if (msg.targetRole && c.studioRole !== msg.targetRole) return;
+          if (typeof msg.targetSlot === 'number' && c.studioSlot !== msg.targetSlot) return;
+          c.send(JSON.stringify(msg));
+        });
         return;
       }
       if (msg && typeof msg.type === 'string' && msg.type.startsWith('rtc-')) {
@@ -435,3 +489,4 @@ function loadChatFromGoogleSheet() {
   fetchChatCsv(chatSheetUrl);
 }
 loadChatFromGoogleSheet();
+
