@@ -12,11 +12,21 @@
   <video id="obsVideo" autoplay playsinline></video>
   <script>
     const params = new URLSearchParams(window.location.search);
-    const slot = parseInt(params.get('slot') || '0', 10);
+    const rawSlot = params.get('slot') || '0';
+    const slot = rawSlot === 'mix' ? 'mix' : parseInt(rawSlot, 10);
     const obsId = 'obs_' + slot + '_' + Math.random().toString(36).slice(2, 8);
-    const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' }] };
+    const ICE_SERVERS = {
+      iceServers: [{ urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' }]
+    };
+
     let ws = null;
     let pc = null;
+
+    function requestStream() {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot }));
+      }
+    }
 
     function connectObs() {
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -24,7 +34,7 @@
 
       ws.onopen = () => {
         ws.send(JSON.stringify({ type: 'studio-register', role: 'obs', slot: slot }));
-        ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot }));
+        requestStream();
       };
 
       ws.onclose = () => setTimeout(connectObs, 3000);
@@ -34,8 +44,8 @@
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
 
-        if (msg.type === 'studio-regia-ready' || (msg.type === 'studio-slot-live' && msg.slot === slot)) {
-          ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot }));
+        if (msg.type === 'studio-regia-ready' || msg.type === 'studio-slot-live') {
+          requestStream();
           return;
         }
 
@@ -43,7 +53,13 @@
           if (pc) { try { pc.close(); } catch (e) {} }
           pc = new RTCPeerConnection(ICE_SERVERS);
           pc.ontrack = (e) => {
-            if (e.streams[0]) document.getElementById('obsVideo').srcObject = e.streams[0];
+            if (e.streams[0]) {
+              const v = document.getElementById('obsVideo');
+              v.srcObject = e.streams[0];
+              v.muted = false;
+              v.volume = 1.0;
+              v.play().catch(() => {});
+            }
           };
           pc.onicecandidate = (e) => {
             if (e.candidate && ws && ws.readyState === WebSocket.OPEN) {
@@ -74,10 +90,12 @@
       };
     }
 
-    setInterval(() => { const v = document.getElementById('obsVideo'); if (!v.srcObject && ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot })); } }, 4000);
+    setInterval(() => {
+      const v = document.getElementById('obsVideo');
+      if (!v.srcObject) requestStream();
+    }, 4000);
+
     connectObs();
   </script>
 </body>
 </html>
-
-
