@@ -34,7 +34,7 @@
         let msg;
         try { msg = JSON.parse(ev.data); } catch (e) { return; }
 
-        if (msg.type === 'studio-regia-ready') {
+        if (msg.type === 'studio-regia-ready' || (msg.type === 'studio-slot-live' && msg.slot === slot)) {
           ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot }));
           return;
         }
@@ -74,8 +74,10 @@
       };
     }
 
+    setInterval(() => { const v = document.getElementById('obsVideo'); if (!v.srcObject && ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify({ type: 'studio-obs-request', targetRole: 'regia', obsId: obsId, slot: slot })); } }, 4000);
     connectObs();
   </script>
 </body>
 </html>
+
 
