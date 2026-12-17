@@ -533,7 +533,7 @@ if (document.getElementById('regiaCamSelect')) document.getElementById('regiaCam
 
 
 const rtcPeers = {}, rtcNames = {};
-const rtcIceCfg = { iceServers: [{ urls: 'stun:stun.l.' + 'google.com:19302' }] };
+const rtcIceCfg = { iceServers: [{ urls: ['stun:stun.l.' + 'google.com:19302', 'stun:stun1.l.' + 'google.com:19302'] }] };
 
 function ensureRtcSlot(slot) {
   if (!window.rtcSlots) window.rtcSlots = {};
@@ -589,7 +589,10 @@ window.acceptGuest = async (slot) => {
   rtcPeers[slot] = pc;
 
   const mmStream = buildMixMinusStream(slot);
-  mmStream.getTracks().forEach(t => pc.addTrack(t, mmStream));
+  const aTrk = mmStream.getAudioTracks()[0];
+  const vTrk = mmStream.getVideoTracks()[0];
+  pc.addTransceiver(aTrk || 'audio', { direction: 'sendrecv', streams: [mmStream] });
+  pc.addTransceiver(vTrk || 'video', { direction: 'sendrecv', streams: [mmStream] });
 
   const remoteVidStream = new MediaStream();
   const remoteAudStream = new MediaStream();
@@ -710,3 +713,7 @@ if (typeof loadRegiaPal === 'function') loadRegiaPal();
 if (typeof startRegiaCamera === 'function') startRegiaCamera();
 
 
+
+window.addEventListener('beforeunload', (e) => {
+  if (broadcastMode || wavActive) { e.preventDefault(); e.returnValue = ''; }
+});

@@ -46,7 +46,7 @@
     let localStream = null, ws = null, camOn = true, micOn = true;
     const peers = {};
     const stato = document.getElementById('stato');
-    const iceCfg = { iceServers: [{ urls: 'stun:stun.l.' + 'google.com:19302' }] };
+    const iceCfg = { iceServers: [{ urls: ['stun:stun.l.' + 'google.com:19302', 'stun:stun1.l.' + 'google.com:19302'] }] };
 
     async function startPreview() {
       try {
@@ -125,7 +125,7 @@
           await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
           const ans = await pc.createAnswer();
           await pc.setLocalDescription(ans);
-          ws.send(JSON.stringify({ type: 'rtc-answer', target: peerId, slot, name, sdp: ans }));
+          ws.send(JSON.stringify({ type: 'rtc-answer', from: 'guest', target: peerId, slot, name, sdp: ans }));
         } else if (msg.type === 'rtc-ice' && msg.target === 'guest' && peers[peerId]) {
           try { await peers[peerId].addIceCandidate(new RTCIceCandidate(msg.candidate)); } catch (e) {}
         } else if (msg.type === 'rtc-obs-ping') {
@@ -149,3 +149,4 @@
   </script>
 </body>
 </html>
+
