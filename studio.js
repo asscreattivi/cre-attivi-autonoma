@@ -88,6 +88,7 @@ function renderShareLinks() {
     { label: 'Ospite 1', url: `${base}/ospite-studio.html?slot=1` },
     { label: 'Ospite 2', url: `${base}/ospite-studio.html?slot=2` },
     { label: 'Ospite 3', url: `${base}/ospite-studio.html?slot=3` },
+    { label: 'OBS Solo Audio (Mix Completo)', url: `${base}/view-studio.html?slot=mix` },
     { label: 'OBS Regia', url: `${base}/view-studio.html?slot=0` },
     { label: 'OBS Ospite 1', url: `${base}/view-studio.html?slot=1` },
     { label: 'OBS Ospite 2', url: `${base}/view-studio.html?slot=2` },
@@ -159,6 +160,7 @@ function setupAudioGraph() {
   guestsRecDest = audioCtx.createGain();
   guestsRecDest.gain.value = 1.0;
 
+  ensureLiveMixBus();
   requestAnimationFrame(updateVuMeters);
 
   // Indica all'utente se e attiva la scrittura diretta su disco
@@ -179,6 +181,7 @@ function updateVuMeters() {
     const an = guests[s].analyser;
     document.getElementById('vu-' + s).style.width = (an ? getVolumePercent(an) : 0) + '%';
   }
+  ensureLiveMixBus();
   requestAnimationFrame(updateVuMeters);
 }
 
@@ -419,7 +422,8 @@ function cleanupGuest(slot, reason) {
 
 // === 5. INVIO FLUSSI A OBS STUDIO (view-studio.html) ===
 async function handleObsRequest(obsId, slot) {
-  const streamToSend = slot === 0 ? localStream : (guests[slot] && guests[slot].stream);
+  ensureLiveMixBus();
+  const streamToSend = slot === 'mix' ? (liveMixDest && liveMixDest.stream) : (slot === 0 ? localStream : (guests[slot] && guests[slot].stream));
   if (!streamToSend) return;
 
   if (obsPeers[obsId]) { try { obsPeers[obsId].close(); } catch (e) {} }
@@ -611,5 +615,65 @@ function downloadWavBlob(parts, filename) {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { document.body.removeChild(a); URL.revokeObjectURL(url); }, 2000);
+}
+
+
+
+// ============================================================================
+// SEZIONE 7: DIRETTA RADIO LIVE DA STUDIO E FLUSSO AUDIO UNICO PER OBS (?slot=mix)
+// ============================================================================
+let liveMixDest = null;       // MediaStreamDestination con mix Regia + Ospiti
+let liveRecorder = null;      // MediaRecorder WebM/Opus inviato a server.js
+let isLiveOnAir = false;      // Stato diretta radio attiva
+
+// Crea il bus mix unico appena audioCtx e pronto
+function ensureLiveMixBus() {
+  if (!audioCtx || liveMixDest) return;
+  liveMixDest = audioCtx.createMediaStreamDestination();
+  if (regiaRecDest) regiaRecDest.connect(liveMixDest);
+  if (guestsRecDest) guestsRecDest.connect(liveMixDest);
+}
+
+// Attiva o ferma la messa in onda diretta verso /live-stream su server.js
+async function toggleLiveStream() {
+  if (!audioCtx) { alert('Effettua prima il login in Regia.'); return; }
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  ensureLiveMixBus();
+
+  const btn = document.getElementById('btnLive');
+
+  if (!isLiveOnAir) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      alert('WebSocket non connesso al server.');
+      return;
+    }
+    // Avvisa server.js di passare da AutoDJ a Diretta Live
+    ws.send(JSON.stringify({ type: 'start', mode: 'live', pass: regiaPass }));
+
+    const mime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : 'audio/webm';
+    liveRecorder = new MediaRecorder(liveMixDest.stream, { mimeType: mime, audioBitsPerSecond: 128000 });
+
+    liveRecorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0 && ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(e.data);
+      }
+    };
+
+    liveRecorder.start(250);
+    isLiveOnAir = true;
+    btn.textContent = '🔴 IN ONDA (Ferma Diretta)';
+    btn.className = 'danger';
+  } else {
+    if (liveRecorder && liveRecorder.state !== 'inactive') {
+      liveRecorder.stop();
+    }
+    liveRecorder = null;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'stop' }));
+    }
+    isLiveOnAir = false;
+    btn.textContent = '📡 Vai in Diretta';
+    btn.className = 'primary';
+  }
 }
 
