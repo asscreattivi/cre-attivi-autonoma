@@ -50,7 +50,10 @@
     <h2 style="margin-top:0;">Ingresso in Studio (<span id="slotLabel">Slot 1</span>)</h2>
     <p style="color:#94a3b8;font-size:0.92rem;">Indossa gli auricolari, scrivi il tuo nome e premi Entra.</p>
     <input type="text" id="guestName" placeholder="Il tuo nome..." maxlength="25" />
-    <button style="width:100%;" onclick="joinStudio()">Entra in Collegamento</button>
+    <div style="display:flex;flex-direction:column;gap:8px;">
+      <button style="width:100%;" onclick="joinStudio(true)">🎥 Entra con Audio e Video (Wi-Fi)</button>
+      <button class="sec" style="width:100%;" onclick="joinStudio(false)">📞 Entra Solo Audio (Consigliato su Rete Mobile / Iliad)</button>
+    </div>
   </div>
 
   <div id="liveCard" class="card" style="display:none;">
@@ -118,14 +121,14 @@
 
   function setStatus(txt) { document.getElementById('statusBox').textContent = txt; }
 
-  async function joinStudio() {
+  async function joinStudio(withVideo = true) {
     const val = document.getElementById('guestName').value.trim();
     if (val) guestName = val;
 
     try {
       localStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-        video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15 } }
+        video: withVideo ? { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15 } } : false
       });
     } catch (e) {
       try {
@@ -245,6 +248,7 @@
 </script>
 </body>
 </html>
+
 
 
 
