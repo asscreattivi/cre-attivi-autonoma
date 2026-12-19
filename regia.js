@@ -17,7 +17,16 @@
 const ICE_SERVERS = {
   iceServers: [
     { urls: 'stun:stun.l.' + String.fromCharCode(103) + 'oogle.com:19302' },
-    { urls: 'stun:stun1.l.' + String.fromCharCode(103) + 'oogle.com:19302' }
+    { urls: 'stun:stun1.l.' + String.fromCharCode(103) + 'oogle.com:19302' },
+    {
+      urls: [
+        'turn:openrelay.metered.ca:80',
+        'turn:openrelay.metered.ca:443',
+        'turns:openrelay.metered.ca:443?transport=tcp'
+      ],
+      username: 'openrelayproject',
+      credential: 'openrelayproject'
+    }
   ]
 };
 
@@ -923,3 +932,4 @@ function startClockAndStatusPolling() {
     } catch (e) {}
   }, 5000);
 }
+
