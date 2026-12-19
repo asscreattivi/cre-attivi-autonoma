@@ -179,7 +179,17 @@ app.post('/api/programmazione', checkRegiaAuth, (req, res) => {
   } catch (e) { res.status(500).json({ error: 'Errore salvataggio programmazione' }); }
 });
 
-const GOOGLE_SHEET_CSV = 'https://google.com' + '2PACX-1vR6fM5s4_LHq0iSXbqqhXHHLQoS1MVFcC2GWUyV8BhSUWxbwfOVEMcPTtNYVpfX_WXEVWjIEwfWJ_iX/pub?output=csv';
+// === SINCRONIZZAZIONE FOGLIO GOOGLE (PALINSESTO gid=0 & CHAT gid=920548434) ===
+// === SINCRONIZZAZIONE FOGLIO GOOGLE (PALINSESTO gid=723506482, CHAT gid=920548434, JINGLE gid=349622705) ===
+const SHEET_PUB_ID = '2PACX-1vR6fM5s4_LHq0iSXbqqhXHHLQoS1MVFcC2GWUyV8BhSUWxbwfOVEMcPTtNYVpfX_WXEVWjIEwfWJ_iX';
+const SHEET_BASE_URL = 'https://docs.' + String.fromCharCode(103) + 'oogle.com' + SHEET_PUB_ID + '/pub?output=csv&single=true';
+const PALINSESTO_CSV_URL = SHEET_BASE_URL + '&gid=723506482';
+const CHAT_CSV_URL = SHEET_BASE_URL + '&gid=920548434';
+const JINGLE_CSV_URL = SHEET_BASE_URL + '&gid=349622705';
+const PAL_FORM_ID = '1FAIpQLSdYSFAULfRVPoZo8cs9sLedBfc6T4ZpQzyPsl5346KZpjlr5A';
+
+const jingleDir = path.join(__dirname, 'jingle');
+if (!fs.existsSync(jingleDir)) fs.mkdirSync(jingleDir, { recursive: true });
 
 function parseCsvLine(line) {
   const res = [];
@@ -194,36 +204,158 @@ function parseCsvLine(line) {
   return res;
 }
 
+// Legge la scheda Palinsesto (gid=723506482) riconoscendo le colonne dal nome intestazione (Riga 1)
 function syncPalAndProgFromSheet(cb) {
   const fetchCsv = (url) => {
     https.get(url, (resp) => {
-      if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) return fetchCsv(resp.headers.location);
+      if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) {
+        return fetchCsv(resp.headers.location);
+      }
+      if (resp.statusCode !== 200) {
+        if (cb) cb(new Error('HTTP ' + resp.statusCode));
+        return;
+      }
       let csv = '';
       resp.on('data', chunk => csv += chunk);
       resp.on('end', () => {
         const result = { lunedi: [], martedi: [], mercoledi: [], giovedi: [], venerdi: [], sabato: [], domenica: [] };
         const progList = [];
-        csv.split(/\r?\n/).slice(1).forEach(line => {
-          if (!line.trim()) return;
-          const [giornoRaw, inizio, fine, programma, speaker, fileRaw] = parseCsvLine(line);
-          const giorno = (giornoRaw || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const rawLines = csv.split(/\r?\n/).filter(l => l.trim());
+        if (rawLines.length < 2) {
+          if (cb) cb(null, result);
+          return;
+        }
+
+        // Mappa dinamicamente gli indici colonna in base al titolo nella riga 1
+        const headers = parseCsvLine(rawLines[0]).map(h => h.toLowerCase().trim());
+        const idxGiorno = headers.findIndex(h => h.includes('giorno'));
+        const idxInizio = headers.findIndex(h => h.includes('inizio'));
+        const idxFine   = headers.findIndex(h => h.includes('fine'));
+        const idxSpeak  = headers.findIndex(h => h.includes('speaker'));
+        const idxProg   = headers.findIndex(h => h.includes('programma'));
+        const idxFile   = headers.findIndex(h => h.includes('file'));
+
+        rawLines.slice(1).forEach(line => {
+          const cols = parseCsvLine(line);
+          const giornoRaw = idxGiorno >= 0 ? (cols[idxGiorno] || '') : '';
+          const inizio    = idxInizio >= 0 ? (cols[idxInizio] || '') : '';
+          const fine      = idxFine   >= 0 ? (cols[idxFine]   || '') : '';
+          const speaker   = idxSpeak  >= 0 ? (cols[idxSpeak]  || '') : '';
+          const programma = idxProg   >= 0 ? (cols[idxProg]   || '') : '';
+          const fileRaw   = idxFile   >= 0 ? (cols[idxFile]   || '') : '';
+
+          const giorno = giornoRaw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
           if (result[giorno]) {
-            result[giorno].push({ inizio: inizio || '', fine: fine || '', programma: programma || '', speaker: speaker || '' });
-            const fClean = (fileRaw || '').trim();
-            const tClean = (inizio || '').trim().slice(0, 5);
+            result[giorno].push({
+              inizio: inizio.trim(),
+              fine: fine.trim(),
+              programma: programma.trim(),
+              speaker: speaker.trim(),
+              file: fileRaw.trim()
+            });
+            const fClean = fileRaw.trim();
+            const tClean = inizio.trim().slice(0, 5);
             if (fClean && tClean) {
               const fPath = fClean.startsWith('puntate/') ? fClean : ('puntate/' + fClean);
-              progList.push({ day: giorno, time: tClean, file: fPath, title: (programma || fClean.replace(/\.mp3$/i, '')).trim() });
+              progList.push({
+                day: giorno,
+                time: tClean,
+                file: fPath,
+                title: (programma || fClean.replace(/\.mp3$/i, '')).trim()
+              });
             }
           }
         });
-        fs.writeFileSync(progPath, JSON.stringify(progList, null, 2));
+        try { fs.writeFileSync(palinsestoPath, JSON.stringify(result, null, 2)); } catch (e) {}
+        try { fs.writeFileSync(progPath, JSON.stringify(progList, null, 2)); } catch (e) {}
         if (cb) cb(null, result);
       });
     }).on('error', (err) => { if (cb) cb(err); });
   };
-  fetchCsv(GOOGLE_SHEET_CSV);
+  fetchCsv(PALINSESTO_CSV_URL);
 }
+
+// Endpoint per aggiungere una riga al Palinsesto tramite Modulo Google (anti-riavvio)
+app.post('/api/palinsesto/add', checkRegiaAuth, (req, res) => {
+  const { giorno, inizio, fine, speaker, programma, file } = req.body || {};
+  if (!giorno || !inizio || !programma) {
+    return res.status(400).json({ error: 'Giorno, Inizio e Programma sono obbligatori' });
+  }
+  const postData =
+    `entry.1030425866=${encodeURIComponent(giorno)}` +
+    `&entry.426665712=${encodeURIComponent(inizio)}` +
+    `&entry.1941419442=${encodeURIComponent(fine || '')}` +
+    `&entry.881662329=${encodeURIComponent(speaker || '')}` +
+    `&entry.726213839=${encodeURIComponent(programma)}` +
+    `&entry.150009007=${encodeURIComponent(file || '')}`;
+
+  const formReq = https.request({
+    hostname: 'docs.' + String.fromCharCode(103) + 'oogle.com',
+    path: '/forms/d/e/' + PAL_FORM_ID + '/formResponse',
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'Content-Length': Buffer.byteLength(postData)
+    }
+  }, (formRes) => {
+    formRes.resume();
+    setTimeout(() => {
+      syncPalAndProgFromSheet((err, result) => {
+        res.json({ success: true, palinsesto: result || null });
+      });
+    }, 1500);
+  });
+
+  formReq.on('error', (e) => res.status(500).json({ error: 'Errore invio Modulo Google: ' + e.message }));
+  formReq.write(postData);
+  formReq.end();
+});
+
+// Endpoint /api/jingle: legge la scheda Jingle (gid=349622705)
+app.get('/api/jingle', (req, res) => {
+  const fetchJingleCsv = (url) => {
+    https.get(url, (resp) => {
+      if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) {
+        return fetchJingleCsv(resp.headers.location);
+      }
+      let csv = '';
+      resp.on('data', chunk => csv += chunk);
+      resp.on('end', () => {
+        const pads = [
+          { pad: 1, name: 'Jingle 1', file: '' },
+          { pad: 2, name: 'Jingle 2', file: '' },
+          { pad: 3, name: 'Jingle 3', file: '' },
+          { pad: 4, name: 'Jingle 4', file: '' }
+        ];
+        csv.split(/\r?\n/).slice(1).forEach(line => {
+          if (!line.trim()) return;
+          const [padRaw, nameRaw, fileRaw] = parseCsvLine(line);
+          const padNum = parseInt(padRaw, 10);
+          if (padNum >= 1 && padNum <= 4) {
+            const fClean = (fileRaw || '').trim();
+            const fUrl = fClean ? (fClean.startsWith('jingle/') ? '/' + fClean : '/jingle/' + fClean) : '';
+            pads[padNum - 1] = {
+              pad: padNum,
+              name: (nameRaw || ('Jingle ' + padNum)).trim(),
+              file: fUrl
+            };
+          }
+        });
+        res.json(pads);
+      });
+    }).on('error', () => res.json([]));
+  };
+  fetchJingleCsv(JINGLE_CSV_URL);
+});
+
+// Endpoint /api/lista-file: restituisce gli MP3 permanenti in puntate/ e jingle/
+app.get('/api/lista-file', (req, res) => {
+  const listMp3 = (dir) => {
+    try { return fs.readdirSync(dir).filter(f => /\.mp3$/i.test(f)).sort(); }
+    catch (e) { return []; }
+  };
+  res.json({ puntate: listMp3(puntateDir), jingle: listMp3(jingleDir) });
+});
 
 app.get('/api/palinsesto', (req, res) => {
   syncPalAndProgFromSheet((err, result) => {
@@ -512,12 +644,13 @@ try {
 
 
 
+// Ricarica gli ultimi 50 messaggi dalla scheda Chat (gid=920548434) all'avvio del server
 function loadChatFromGoogleSheet() {
-  if (typeof GOOGLE_SHEET_CSV === 'undefined' || !GOOGLE_SHEET_CSV) return;
-  const chatSheetUrl = GOOGLE_SHEET_CSV.replace(/sheet=[^&]+/i, 'sheet=Chat');
   const fetchChatCsv = (url) => {
     https.get(url, (resp) => {
-      if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) return fetchChatCsv(resp.headers.location);
+      if (resp.statusCode >= 300 && resp.statusCode < 400 && resp.headers.location) {
+        return fetchChatCsv(resp.headers.location);
+      }
       if (resp.statusCode !== 200) return;
       let csv = '';
       resp.on('data', chunk => csv += chunk);
@@ -534,13 +667,11 @@ function loadChatFromGoogleSheet() {
         if (loaded.length > 0) {
           chatHistory = loaded.slice(-50);
           try { fs.writeFileSync(chatHistPath, JSON.stringify(chatHistory)); } catch (e) {}
-          console.log('[CHAT SYNC] Ripristinati', chatHistory.length, 'messaggi dalla scheda Chat');
+          console.log('[CHAT SYNC] Ripristinati', chatHistory.length, 'messaggi dalla scheda Chat (gid=920548434)');
         }
       });
     }).on('error', () => {});
   };
-  fetchChatCsv(chatSheetUrl);
+  fetchChatCsv(CHAT_CSV_URL);
 }
 loadChatFromGoogleSheet();
-
-

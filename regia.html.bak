@@ -1,0 +1,391 @@
+﻿<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cre-Attivi On Air - Regia Principale</title>
+  <style>
+    /* Variabili tema scuro da regia radiofonica */
+    :root {
+      --bg: #0f172a; --card: #1e293b; --panel: #111827; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --green: #22c55e; --red: #ef4444; --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); font-size: 0.9rem; }
+
+    /* Header con logo e stato connessione */
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      padding: 8px 16px; background: #020617; border-bottom: 1px solid var(--border); gap: 8px;
+    }
+    .brand-area { display: flex; align-items: center; gap: 10px; }
+    .brand-area img { height: 32px; width: auto; border-radius: 6px; }
+    .brand-title { font-weight: 800; font-size: 1.05rem; color: var(--accent); }
+    .pill { padding: 3px 9px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: #334155; }
+    .pill.ok { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid var(--green); }
+    .pill.live { background: rgba(239,68,68,0.25); color: #fca5a5; border: 1px solid var(--red); animation: blink 1.2s infinite; }
+    @keyframes blink { 50% { opacity: 0.5; } }
+
+    /* Pulsanti uniformi */
+    button {
+      background: #334155; color: #fff; border: 1px solid #475569; padding: 6px 11px;
+      border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 0.82rem;
+    }
+    button:hover:not(:disabled) { filter: brightness(1.15); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-blue { background: #0284c7; border-color: #38bdf8; }
+    .btn-green { background: #15803d; border-color: #22c55e; }
+    .btn-red { background: #b91c1c; border-color: #ef4444; }
+    .btn-amber { background: #b45309; border-color: #f59e0b; }
+
+    /* Schermata blocco password */
+    #regiaLock {
+      position: fixed; inset: 0; background: #090d16; z-index: 9999;
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .lock-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 26px; max-width: 360px; width: 100%; text-align: center;
+    }
+    input, select, textarea {
+      background: var(--panel); color: #fff; border: 1px solid var(--border);
+      border-radius: 7px; padding: 7px 9px; font-size: 0.84rem;
+    }
+
+    /* Griglia principale a 3 colonne responsive */
+    .main-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 14px; padding: 14px; max-width: 1600px; margin: 0 auto;
+    }
+    .box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 13px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .box h2 {
+      margin: 0; font-size: 0.92rem; color: var(--accent); border-bottom: 1px solid #2d3b4e;
+      padding-bottom: 6px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.82rem; }
+    .row input[type=range] { flex: 1; }
+
+    /* VU Meter a 5 canali */
+    .vu-row { display: flex; align-items: center; gap: 8px; font-size: 0.74rem; color: var(--muted); }
+    .vu-row span { width: 34px; font-weight: 700; }
+    .vu-bar { flex: 1; height: 7px; background: var(--panel); border-radius: 4px; overflow: hidden; }
+    .vu-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #22c55e, #eab308, #ef4444); transition: width 0.08s linear; }
+
+    /* Griglia 4 Pad Jingle */
+    .jingle-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+    .jingle-pad { background: var(--panel); border: 1px solid #2d3b4e; border-radius: 8px; padding: 7px; }
+    .jingle-name { font-size: 0.75rem; color: #cbd5e1; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Playlist musicale */
+    #playlist {
+      list-style: none; margin: 0; padding: 0; max-height: 125px; overflow-y: auto;
+      background: var(--panel); border-radius: 7px; border: 1px solid #2d3b4e;
+    }
+    #playlist li {
+      padding: 5px 9px; border-bottom: 1px solid #1e293b; cursor: pointer; font-size: 0.8rem;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #playlist li.active { background: #0369a1; font-weight: 700; }
+
+    /* Liste scrollabili (Puntate, Palinsesto, Chat) */
+    .scroll-box {
+      background: var(--panel); border: 1px solid #2d3b4e; border-radius: 7px;
+      padding: 7px; max-height: 130px; overflow-y: auto; font-size: 0.8rem;
+    }
+    .list-item { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; border-bottom: 1px solid #1e293b; gap: 6px; }
+    .list-item:last-child { border-bottom: none; }
+
+    /* Griglia Ospiti WebRTC (Regia + 3 Ospiti) */
+    .studio-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .peer-card { background: var(--panel); border: 1px solid #2d3b4e; border-radius: 8px; padding: 7px; }
+    .peer-card video { width: 100%; aspect-ratio: 16/9; background: #000; border-radius: 5px; object-fit: cover; display: block; margin: 4px 0; }
+    .peer-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.76rem; }
+
+    /* Chat Live */
+    #regiaChatBox { height: 150px; overflow-y: auto; background: var(--panel); border: 1px solid #2d3b4e; border-radius: 7px; padding: 8px; font-size: 0.82rem; }
+    .chat-msg { margin-bottom: 5px; line-height: 1.35; }
+    .chat-studio { color: #38bdf8; font-weight: 700; }
+
+    /* Modale Guida */
+    .modal-bg { display: none; position: fixed; inset: 0; background: rgba(2,6,23,0.84); z-index: 9998; align-items: center; justify-content: center; padding: 16px; }
+    .modal-box { background: var(--card); border: 1px solid var(--border); border-radius: 14px; max-width: 680px; width: 100%; max-height: 85vh; overflow-y: auto; padding: 20px; line-height: 1.5; }
+
+    footer.credits { text-align: center; font-size: 0.72rem; color: #64748b; padding: 12px 10px 20px; }
+  </style>
+</head>
+<body>
+
+<!-- SCHERMATA DI ACCESSO REGIA -->
+<div id="regiaLock">
+  <div class="lock-card">
+    <img src="logo.png" alt="Logo" style="height:56px;width:auto;margin-bottom:8px;" onerror="this.style.display='none'" />
+    <h2 style="margin-top:0;color:var(--accent);">ACCESSO REGIA</h2>
+    <input type="password" id="regiaPassInput" placeholder="Password regia..." style="width:100%;margin-bottom:10px;text-align:center;" onkeydown="if(event.key==='Enter') unlockRegia()" />
+    <button id="btnUnlockRegia" class="btn-blue" style="width:100%;" onclick="unlockRegia()">Entra in Regia</button>
+    <p id="lockErr" style="color:#f87171;font-size:0.82rem;margin-bottom:0;"></p>
+  </div>
+</div>
+
+<!-- BARRA SUPERIORE -->
+<header>
+  <div class="brand-area">
+    <img src="logo.png" alt="Logo" onerror="this.style.display='none'" />
+    <span class="brand-title">CRE-ATTIVI ON AIR · REGIA PRINCIPALE</span>
+    <span id="wsStatusPill" class="pill">Disconnesso</span>
+  </div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <a href="/studio.html" target="_blank" style="color:#7dd3fc;font-size:0.8rem;text-decoration:none;">Apri Regia Snella ↗</a>
+    <button type="button" onclick="document.getElementById('helpModal').style.display='flex'">❓ Guida Regia</button>
+  </div>
+</header>
+
+<!-- GRIGLIA MODULARE A 6 PANNELLI -->
+<div class="main-grid">
+
+  <!-- PANNELLO 1: TRASMISSIONE LIVE, AUTODJ & REGISTRAZIONE WAV -->
+  <div class="box">
+    <h2><span>1. TRASMISSIONE LIVE, AUTODJ & REGISTRAZIONE</span><span id="recTimerLabel" style="font-family:monospace;color:#f87171;">00:00:00</span></h2>
+    <div id="radioEngineStatus" style="font-size:0.8rem;color:#4ade80;background:var(--panel);padding:6px 8px;border-radius:6px;border:1px solid #2d3b4e;">
+      Motore Radio: verifica stato...
+    </div>
+    <div style="display:flex;gap:6px;">
+      <button id="btnOnAir" class="btn-red" style="flex:1;" onclick="toggleOnAir()">📡 VAI IN ONDA (Live)</button>
+      <button id="btnRecWav" class="btn-blue" style="flex:1;" onclick="toggleWavRecording()">⏺ Registra WAV (2 Tracce)</button>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+      <span id="status" style="font-size:0.78rem;color:var(--muted);">Stato: AutoDJ attiva</span>
+      <div style="display:flex;gap:5px;">
+        <button id="btnMonitorOnda" onclick="toggleMonitorOnda()">🔊 Ascolta Onda</button>
+        <button id="btnRestartAutoDj" onclick="restartAutoDj()">🔄 Riavvia AutoDJ</button>
+      </div>
+    </div>
+    <!-- 5 VU Meter Audio -->
+    <div class="vu-row"><span>MIC</span><div class="vu-bar"><div id="vuMic" class="vu-fill"></div></div></div>
+    <div class="vu-row"><span>MUS</span><div class="vu-bar"><div id="vuMusic" class="vu-fill"></div></div></div>
+    <div class="vu-row"><span>OSP</span><div class="vu-bar"><div id="vuGuest" class="vu-fill"></div></div></div>
+    <div class="vu-row"><span>ONDA</span><div class="vu-bar"><div id="vuMaster" class="vu-fill"></div></div></div>
+    <div class="vu-row"><span>RIT</span><div class="vu-bar"><div id="vuReturn" class="vu-fill"></div></div></div>
+    <audio id="ondaMonitorAudio" style="display:none;"></audio>
+  </div>
+
+  <!-- PANNELLO 2: MICROFONO, EFFETTI & SPEAKER I.A. -->
+  <div class="box">
+    <h2>2. MICROFONO, EFFETTI & SPEAKER I.A.</h2>
+    <div class="row">
+      <label>Sorgente Mic:</label>
+      <select id="micSelect" style="flex:1;" onchange="changeMicDevice()"><option value="">Microfono Predefinito</option></select>
+    </div>
+    <div class="row">
+      <label>Volume Mic:</label>
+      <input type="range" id="micVol" min="0" max="1.5" step="0.05" value="1" oninput="updateMicGain(this.value)" />
+    </div>
+    <div class="row">
+      <label>Effetto Voce:</label>
+      <select id="voiceFx" style="flex:1;" onchange="applyVoiceFx(this.value)">
+        <option value="normal">Normale (Pulita)</option>
+        <option value="radio">Voce Radio FM</option>
+        <option value="deep">Voce Profonda</option>
+        <option value="robot">Effetto Megafono</option>
+      </select>
+    </div>
+    <button id="btnTalk" onclick="toggleTalk()" style="width:100%;">🎙️ ATTIVA MICROFONO (TALK + Auto-Ducking)</button>
+
+    <div style="border-top:1px solid #2d3b4e;padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+      <div style="display:flex;gap:6px;">
+        <select id="aiEngine" style="flex:1;">
+          <option value="elevenlabs">Motore: ElevenLabs I.A.</option>
+          <option value="browser">Motore: Voce Browser</option>
+        </select>
+        <select id="aiVoice" style="flex:1;">
+          <option value="XrExE9yKIg1WjnnlVkGX">Matilda (Femminile)</option>
+          <option value="TX3LPaxmHKxFdv7VOQHJ">Liam (Maschile)</option>
+          <option value="Xb7hH8MSUJpSbSDYk0k2">Alice (Brillante)</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>API Key 11Labs:</label>
+        <input type="password" id="elApiKey" placeholder="sk_..." style="flex:1;" onchange="localStorage.setItem('el_api_key', this.value)" />
+      </div>
+      <textarea id="aiText" rows="2" placeholder="Scrivi il testo che lo Speaker I.A. deve leggere in onda..."></textarea>
+      <div style="display:flex;gap:6px;">
+        <button id="btnSpeakAi" class="btn-green" style="flex:1;" onclick="speakAi()">🗣️ Leggi in Onda</button>
+        <button id="btnStopAi" class="btn-red" onclick="stopAi()">⏹ Stop</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PANNELLO 3: REGIA MUSICALE, PLAYLIST & 4 JINGLE PERSISTENTI -->
+  <div class="box">
+    <h2><span>3. REGIA MUSICALE, PLAYLIST & JINGLE</span><button onclick="loadServerJingles()" style="padding:2px 7px;font-size:0.74rem;">🔄 Sync Jingle</button></h2>
+    <input type="file" id="musicFiles" multiple accept="audio/*" style="font-size:0.78rem;" onchange="loadLocalPlaylist(this.files)" />
+    <audio id="musicPlayer" controls style="width:100%;height:32px;"></audio>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <button onclick="prevTrack()" style="flex:1;">⏮ Prec.</button>
+      <button onclick="nextTrack()" style="flex:1;">⏭ Succ.</button>
+      <label style="display:flex;align-items:center;gap:4px;font-size:0.78rem;"><input type="checkbox" id="autoNext" checked /> Auto</label>
+    </div>
+
+    <!-- 4 Pad Jingle sincronizzati con Foglio Google (gid=349622705) e cartella jingle/ -->
+    <div class="jingle-grid">
+      <div class="jingle-pad">
+        <div class="jingle-name" id="jName1">Jingle 1</div>
+        <input type="file" accept="audio/*" style="width:100%;font-size:0.7rem;margin-bottom:4px;" onchange="loadManualJingle(1, this.files[0])" />
+        <div style="display:flex;gap:4px;"><button class="btn-blue" style="flex:1;" onclick="playJingle(1)">▶ Play</button><button class="btn-red" onclick="stopJingle(1)">⏹</button></div>
+      </div>
+      <div class="jingle-pad">
+        <div class="jingle-name" id="jName2">Jingle 2</div>
+        <input type="file" accept="audio/*" style="width:100%;font-size:0.7rem;margin-bottom:4px;" onchange="loadManualJingle(2, this.files[0])" />
+        <div style="display:flex;gap:4px;"><button class="btn-blue" style="flex:1;" onclick="playJingle(2)">▶ Play</button><button class="btn-red" onclick="stopJingle(2)">⏹</button></div>
+      </div>
+      <div class="jingle-pad">
+        <div class="jingle-name" id="jName3">Jingle 3</div>
+        <input type="file" accept="audio/*" style="width:100%;font-size:0.7rem;margin-bottom:4px;" onchange="loadManualJingle(3, this.files[0])" />
+        <div style="display:flex;gap:4px;"><button class="btn-blue" style="flex:1;" onclick="playJingle(3)">▶ Play</button><button class="btn-red" onclick="stopJingle(3)">⏹</button></div>
+      </div>
+      <div class="jingle-pad">
+        <div class="jingle-name" id="jName4">Jingle 4</div>
+        <input type="file" accept="audio/*" style="width:100%;font-size:0.7rem;margin-bottom:4px;" onchange="loadManualJingle(4, this.files[0])" />
+        <div style="display:flex;gap:4px;"><button class="btn-blue" style="flex:1;" onclick="playJingle(4)">▶ Play</button><button class="btn-red" onclick="stopJingle(4)">⏹</button></div>
+      </div>
+    </div>
+
+    <div class="row"><label>Vol Musica:</label><input type="range" id="musicVol" min="0" max="1" step="0.02" value="0.8" oninput="updateMusicVol(this.value)" /></div>
+    <div class="row"><label>Auto-Ducking:</label><input type="range" id="duckLevel" min="0.05" max="0.6" step="0.05" value="0.2" /></div>
+    <ul id="playlist"></ul>
+  </div>
+
+  <!-- PANNELLO 4: PROGRAMMAZIONE PUNTATE & PALINSESTO (DA FOGLIO GOOGLE) -->
+  <div class="box">
+    <h2><span>4. PUNTATE PROGRAMMATE & PALINSESTO</span><span id="regiaClock" style="color:#4ade80;font-family:monospace;">--:--:--</span></h2>
+    <div style="display:flex;gap:6px;">
+      <input type="file" id="puntataFile" accept=".mp3,audio/mpeg" style="flex:1;font-size:0.76rem;" />
+      <button class="btn-blue" onclick="uploadPuntataMp3()">Carica MP3</button>
+    </div>
+    <div style="font-size:0.75rem;color:var(--muted);">
+      Puntate automatiche sincronizzate dalla scheda <strong>Palinsesto (Colonna F = File MP3)</strong>:
+    </div>
+    <div id="progList" class="scroll-box" style="max-height:90px;">Caricamento puntate programmate...</div>
+
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;">
+      <strong style="font-size:0.82rem;color:#e2e8f0;">Palinsesto Settimanale:</strong>
+      <div style="display:flex;gap:5px;">
+        <select id="regiaPalDay" onchange="renderPalinsestoDay()">
+          <option value="lunedi">Lunedì</option><option value="martedi">Martedì</option>
+          <option value="mercoledi">Mercoledì</option><option value="giovedi">Giovedì</option>
+          <option value="venerdi">Venerdì</option><option value="sabato">Sabato</option>
+          <option value="domenica">Domenica</option>
+        </select>
+        <button onclick="loadPalinsestoAndProg()" style="padding:3px 8px;">🔄 Aggiorna</button>
+      </div>
+    </div>
+    <div id="regiaPalList" class="scroll-box">Caricamento palinsesto...</div>
+  </div>
+
+  <!-- PANNELLO 5: STUDIO OSPITI WEBRTC (3 SLOT) & OBS SOLO AUDIO -->
+  <div class="box">
+    <h2>
+      <span>5. STUDIO OSPITI (3 SLOT)</span>
+      <button class="btn-blue" style="padding:3px 8px;font-size:0.74rem;" onclick="copyObsMixLink(this)">📋 Link OBS Solo Audio</button>
+    </h2>
+    <div class="studio-grid">
+      <!-- SLOT 0: REGIA -->
+      <div class="peer-card">
+        <div class="peer-head">
+          <strong>🎧 Regia (Tu)</strong>
+          <button id="btnToggleCam0" class="btn-green" style="padding:2px 6px;font-size:0.7rem;" onclick="toggleRegiaCam()">Cam ON</button>
+        </div>
+        <video id="regiaSelfVid" autoplay muted playsinline style="transform:scaleX(-1);"></video>
+        <div style="font-size:0.72rem;color:#4ade80;text-align:center;">Mix-Minus attivo</div>
+      </div>
+
+      <!-- SLOT 1: OSPITE 1 -->
+      <div class="peer-card">
+        <div class="peer-head">
+          <span id="rtcLabel1" style="color:#38bdf8;font-weight:700;">Ospite 1</span>
+          <button style="padding:2px 6px;font-size:0.7rem;" onclick="copyGuestLink(1, this)">Link 1</button>
+        </div>
+        <video id="rtcVid1" autoplay playsinline></video>
+        <div class="row" style="font-size:0.72rem;"><span>Vol</span><input type="range" min="0" max="1.5" step="0.05" value="1" oninput="setGuestGain(1, this.value)" /></div>
+        <div style="display:flex;gap:4px;margin-top:4px;">
+          <button id="btnAcc1" class="btn-green" style="flex:1;padding:3px;" onclick="acceptGuest(1)" disabled>Accetta</button>
+          <button id="btnEnd1" class="btn-red" style="flex:1;padding:3px;" onclick="hangupGuest(1)" disabled>Chiudi</button>
+        </div>
+      </div>
+
+      <!-- SLOT 2: OSPITE 2 -->
+      <div class="peer-card">
+        <div class="peer-head">
+          <span id="rtcLabel2" style="color:#38bdf8;font-weight:700;">Ospite 2</span>
+          <button style="padding:2px 6px;font-size:0.7rem;" onclick="copyGuestLink(2, this)">Link 2</button>
+        </div>
+        <video id="rtcVid2" autoplay playsinline></video>
+        <div class="row" style="font-size:0.72rem;"><span>Vol</span><input type="range" min="0" max="1.5" step="0.05" value="1" oninput="setGuestGain(2, this.value)" /></div>
+        <div style="display:flex;gap:4px;margin-top:4px;">
+          <button id="btnAcc2" class="btn-green" style="flex:1;padding:3px;" onclick="acceptGuest(2)" disabled>Accetta</button>
+          <button id="btnEnd2" class="btn-red" style="flex:1;padding:3px;" onclick="hangupGuest(2)" disabled>Chiudi</button>
+        </div>
+      </div>
+
+      <!-- SLOT 3: OSPITE 3 -->
+      <div class="peer-card">
+        <div class="peer-head">
+          <span id="rtcLabel3" style="color:#38bdf8;font-weight:700;">Ospite 3</span>
+          <button style="padding:2px 6px;font-size:0.7rem;" onclick="copyGuestLink(3, this)">Link 3</button>
+        </div>
+        <video id="rtcVid3" autoplay playsinline></video>
+        <div class="row" style="font-size:0.72rem;"><span>Vol</span><input type="range" min="0" max="1.5" step="0.05" value="1" oninput="setGuestGain(3, this.value)" /></div>
+        <div style="display:flex;gap:4px;margin-top:4px;">
+          <button id="btnAcc3" class="btn-green" style="flex:1;padding:3px;" onclick="acceptGuest(3)" disabled>Accetta</button>
+          <button id="btnEnd3" class="btn-red" style="flex:1;padding:3px;" onclick="hangupGuest(3)" disabled>Chiudi</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- PANNELLO EMERGENZA VDO.NINJA NASCOSTO DI DEFAULT -->
+    <details style="margin-top:4px;background:var(--panel);padding:6px 8px;border-radius:7px;border:1px solid #2d3b4e;font-size:0.78rem;">
+      <summary style="cursor:pointer;color:var(--muted);">🛠️ Opzione Emergenza: VDO.Ninja (clicca per aprire)</summary>
+      <div style="display:flex;gap:5px;margin-top:6px;">
+        <input type="text" id="vdoUrl" placeholder="Incolla link stanza VDO.Ninja..." style="flex:1;" />
+        <button onclick="document.getElementById('vdoFrame').src = document.getElementById('vdoUrl').value">Carica</button>
+      </div>
+      <iframe id="vdoFrame" allow="camera;microphone;autoplay" style="width:100%;height:80px;border:1px solid #334155;border-radius:5px;margin-top:5px;background:#000;"></iframe>
+    </details>
+  </div>
+
+  <!-- PANNELLO 6: CHAT LIVE ASCOLTATORI (SINCRONIZZATA CON FOGLIO GOOGLE) -->
+  <div class="box">
+    <h2>6. CHAT LIVE ASCOLTATORI</h2>
+    <div id="regiaChatBox"></div>
+    <div style="display:flex;gap:6px;">
+      <input type="text" id="regiaChatInput" placeholder="Rispondi in diretta come Studio..." style="flex:1;" onkeydown="if(event.key==='Enter') sendStudioChat()" />
+      <button class="btn-blue" onclick="sendStudioChat()">Invia</button>
+    </div>
+  </div>
+
+</div>
+
+<footer class="credits">Ideazione e sviluppo: P.Garè per Cre-attivi OnAir</footer>
+
+<!-- MODALE GUIDA REGIA PRINCIPALE -->
+<div id="helpModal" class="modal-bg" onclick="if(event.target===this) this.style.display='none'">
+  <div class="modal-box">
+    <h2 style="margin-top:0;color:var(--accent);">📖 Guida Operativa Regia Principale</h2>
+    <ul>
+      <li><strong>Diretta & Auto-Ducking:</strong> Premi <em>VAI IN ONDA</em> per trasmettere su <code>/live-stream</code>. Quando attivi <em>TALK</em>, la musica si abbassa automaticamente al livello scelto in <em>Auto-Ducking</em>.</li>
+      <li><strong>Registrazione WAV 2 Tracce:</strong> Registra sul tuo PC <code>01_Regia</code> (voce + musica + jingle + speaker IA) e <code>02_Ospiti</code> separati, scrivendo direttamente su disco su Opera/Chrome/Edge.</li>
+      <li><strong>Ospiti (3 Slot) & OBS:</strong> Usa i pulsanti <em>Link 1..3</em> per inviare <code>ospite-studio.html?slot=1..3</code>. Per OBS usa <em>Link OBS Solo Audio</em> (<code>view-studio.html?slot=mix</code>).</li>
+      <li><strong>Palinsesto, Puntate & Jingle:</strong> Tutti sincronizzati automaticamente con il Foglio Google unico (<code>Palinsesto</code>, <code>Chat</code>, <code>Jingle</code>) così sopravvivono ai riavvii di Render.</li>
+    </ul>
+    <div style="text-align:right;margin-top:14px;">
+      <button class="btn-blue" onclick="document.getElementById('helpModal').style.display='none'">Chiudi Guida</button>
+    </div>
+  </div>
+</div>
+
+<script src="regia.js"></script>
+</body>
+</html>
