@@ -576,20 +576,14 @@ function copyStudioLink(target, btn) {
 // Costruisce lo stream di ritorno Mix-Minus per gli ospiti (Audio Master meno gli altri ospiti + Video Cam Regia)
 function buildRegiaReturnStream() {
   const outStream = new MediaStream();
-  // Audio: voce microfono Regia + Musica + Jingle + Speaker IA
-  const returnDest = audioCtx.createMediaStreamDestination();
-  micGainNode.connect(returnDest);
-  musicGainNode.connect(returnDest);
-  jingleGainNode.connect(returnDest);
-  aiGainNode.connect(returnDest);
-  returnDest.stream.getAudioTracks().forEach(t => outStream.addTrack(t));
-
+  if (micStream) {
+    micStream.getAudioTracks().forEach(t => outStream.addTrack(t));
+  }
   if (regiaCamStream) {
     regiaCamStream.getVideoTracks().forEach(t => outStream.addTrack(t));
   }
   return outStream;
 }
-
 async function handleStudioSignaling(msg) {
   if (msg.type === 'studio-register' && msg.role === 'ospite') {
     const slot = parseInt(msg.slot, 10);
