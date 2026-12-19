@@ -70,7 +70,7 @@
     }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .row label { color: var(--muted); font-size: 0.8rem; min-width: 105px; }
-    .row input, .row select { flex: 1; }
+    .row input, .row select { flex: 1; min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
 
     /* VU Meter */
     .vu-row { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--muted); }
